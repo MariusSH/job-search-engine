@@ -9,8 +9,9 @@
  *   - Remotive      → free API, remote jobs worldwide
  *   - Arbeitnow     → free API, strong European coverage
  *   - France Travail→ free API (Pôle Emploi), French market
- *   - Indeed MCP    → via Anthropic MCP server
  *   - WTTJ          → Welcome to the Jungle public API
+ *
+ * NOT supported: LinkedIn, Indeed — both prohibit automated access in their ToS.
  *
  * All adapters produce the same shape:
  * {
@@ -26,11 +27,9 @@
 
 const axios = require("axios");
 
-// Indeed MCP relies on Anthropic's MCP server. We've migrated to DeepSeek,
-// which doesn't support MCP, so the Indeed MCP adapter is disabled in real
-// mode. Other portals (Adzuna, Remotive, jobs.ch, etc.) are unaffected.
+// Mock mode is auto-activated when no DeepSeek key is set — returns sample data
+// so the UI can be developed locally without API costs.
 const MOCK_MODE = !process.env.DEEPSEEK_API_KEY;
-const client = null;
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -287,47 +286,23 @@ async function searchWTTJ(query, location) {
   }));
 }
 
-// ── Indeed via MCP ────────────────────────────────────────────────────────────
-
-async function searchIndeedMCP(query, location) {
-  if (MOCK_MODE) {
-    return [{
-      id: `indeed_mock_${Date.now()}`,
-      title: query,
-      company: "Mock Company (Indeed)",
-      location: location || "Zurich",
-      remote: null,
-      salary: "CHF 100,000 – 130,000",
-      description: `Mock Indeed listing for "${query}". Enable ANTHROPIC_API_KEY for real results.`,
-      responsibilities: ["Design solutions", "Collaborate with teams"],
-      requirements: ["3+ years experience"],
-      skills: ["JavaScript", "React"],
-      postedAt: new Date().toISOString(),
-      url: "https://example.com/indeed-mock",
-      applyUrl: "https://example.com/indeed-mock/apply",
-      source: "Indeed",
-      sourceId: "mock",
-    }];
-  }
-  // Indeed MCP requires the Anthropic SDK. Disabled under DeepSeek.
-  return [];
-}
-
 // ── Orchestrator ──────────────────────────────────────────────────────────────
 
 /**
  * Search all enabled portals in parallel.
  * Returns a deduplicated, merged array of normalised job objects.
  *
+ * LinkedIn and Indeed are intentionally not supported — both prohibit automated
+ * access in their Terms of Service. See README "Excluded portals".
+ *
  * @param {string[]} jobTitles
  * @param {string}   location
- * @param {string[]} portals  — subset of ["indeed","adzuna","remotive","arbeitnow","francetravail","wttj"]
+ * @param {string[]} portals  — subset of ["adzuna","remotive","arbeitnow","francetravail","wttj"]
  */
-async function searchAllPortals(jobTitles, location, portals = ["indeed", "adzuna", "remotive", "arbeitnow"]) {
+async function searchAllPortals(jobTitles, location, portals = ["adzuna", "remotive", "arbeitnow"]) {
   const query = jobTitles.slice(0, 3).join(" OR ");
   const tasks = [];
 
-  if (portals.includes("indeed"))       tasks.push(searchIndeedMCP(query, location));
   if (portals.includes("adzuna"))       tasks.push(searchAdzuna(query, location));
   if (portals.includes("remotive"))     tasks.push(searchRemotive(query));
   if (portals.includes("arbeitnow"))    tasks.push(searchArbeitnow(query, location));

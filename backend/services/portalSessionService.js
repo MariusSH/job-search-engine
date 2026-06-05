@@ -64,21 +64,9 @@ function hasSession(portal) {
 
 // ── Portal login strategies ────────────────────────────────────────────────
 
+// LinkedIn and Indeed adapters were intentionally removed. Their Terms of Service
+// prohibit automated access — see "Design decision: Excluded portals" in README.md.
 const PORTAL_CONFIGS = {
-  indeed: {
-    name: "Indeed",
-    loginUrl: "https://secure.indeed.com/account/login",
-    loginFn: loginIndeed,
-    fetchFn: fetchIndeedJob,
-    homeUrl: "https://www.indeed.com",
-  },
-  linkedin: {
-    name: "LinkedIn",
-    loginUrl: "https://www.linkedin.com/login",
-    loginFn: loginLinkedIn,
-    fetchFn: fetchLinkedInJob,
-    homeUrl: "https://www.linkedin.com",
-  },
   glassdoor: {
     name: "Glassdoor",
     loginUrl: "https://www.glassdoor.com/profile/login_input.htm",
@@ -126,53 +114,6 @@ async function newContextWithCookies(browser, portal) {
 
 // ── Login implementations ──────────────────────────────────────────────────
 
-async function loginIndeed(page, credentials) {
-  await page.goto("https://secure.indeed.com/account/login", {
-    waitUntil: "networkidle",
-    timeout: 30000,
-  });
-
-  // Email step
-  const emailField = await page.waitForSelector('input[type="email"], input[name="__email"], input[id="ifl-InputFormField-3"]', { timeout: 10000 });
-  await emailField.fill(credentials.username);
-  await page.click('button[type="submit"], button:has-text("Continue")');
-  await page.waitForTimeout(1500);
-
-  // Password step
-  const pwField = await page.waitForSelector('input[type="password"]', { timeout: 10000 });
-  await pwField.fill(credentials.password);
-  await page.click('button[type="submit"], button:has-text("Sign in")');
-  await page.waitForTimeout(3000);
-
-  // Check success — Indeed redirects to homepage or dashboard
-  const url = page.url();
-  if (url.includes("login") || url.includes("error")) {
-    throw new Error("Login failed — check your Indeed credentials");
-  }
-
-  return true;
-}
-
-async function loginLinkedIn(page, credentials) {
-  await page.goto("https://www.linkedin.com/login", {
-    waitUntil: "networkidle",
-    timeout: 30000,
-  });
-
-  await page.fill("#username", credentials.username);
-  await page.fill("#password", credentials.password);
-  await page.click('[type="submit"]');
-  await page.waitForNavigation({ timeout: 20000 }).catch(() => {});
-  await page.waitForTimeout(2000);
-
-  const url = page.url();
-  if (url.includes("/login") || url.includes("checkpoint")) {
-    throw new Error("Login failed or 2FA required — check your LinkedIn credentials");
-  }
-
-  return true;
-}
-
 async function loginGlassdoor(page, credentials) {
   await page.goto("https://www.glassdoor.com/profile/login_input.htm", {
     waitUntil: "networkidle",
@@ -202,46 +143,6 @@ async function loginWTTJ(page, credentials) {
 }
 
 // ── Job scraping implementations ───────────────────────────────────────────
-
-async function fetchIndeedJob(page, jobUrl) {
-  await page.goto(jobUrl, { waitUntil: "networkidle", timeout: 30000 });
-  await page.waitForTimeout(1500);
-
-  const result = await page.evaluate(() => {
-    const title    = document.querySelector('[data-testid="jobsearch-JobInfoHeader-title"], h1.jobsearch-JobInfoHeader-title')?.innerText?.trim();
-    const company  = document.querySelector('[data-testid="inlineHeader-companyName"] a, .jobsearch-CompanyInfoContainer a')?.innerText?.trim();
-    const location = document.querySelector('[data-testid="job-location"], .jobsearch-JobInfoHeader-subtitle span')?.innerText?.trim();
-    const salary   = document.querySelector('[data-testid="attribute_snippet_testid"], .jobsearch-jobDescriptionSection-sectionItem span')?.innerText?.trim();
-    const body     = document.getElementById("jobDescriptionText")?.innerText?.trim()
-                  || document.querySelector(".jobsearch-jobDescriptionSection")?.innerText?.trim();
-    const postedAt = document.querySelector('[data-testid="job-age"]')?.innerText?.trim();
-
-    return { title, company, location, salary, body, postedAt };
-  });
-
-  return parseJobBody(result);
-}
-
-async function fetchLinkedInJob(page, jobUrl) {
-  await page.goto(jobUrl, { waitUntil: "networkidle", timeout: 30000 });
-  await page.waitForTimeout(1500);
-
-  // Expand "see more" if present
-  const seeMore = await page.$('button.show-more-less-html__button, button[aria-label="Show more"]');
-  if (seeMore) await seeMore.click();
-
-  const result = await page.evaluate(() => {
-    const title    = document.querySelector(".top-card-relative__title, h1.job-title")?.innerText?.trim();
-    const company  = document.querySelector(".topcard__org-name-link, .top-card__subline-item a")?.innerText?.trim();
-    const location = document.querySelector(".topcard__flavor--bullet, .top-card__bullet")?.innerText?.trim();
-    const body     = document.querySelector(".show-more-less-html__markup, .jobs-box__html-content")?.innerText?.trim();
-    const meta     = document.querySelector(".posted-time-ago__text, .tvm__text--neutral")?.innerText?.trim();
-
-    return { title, company, location, body, postedAt: meta };
-  });
-
-  return parseJobBody(result);
-}
 
 async function fetchGenericJob(page, jobUrl) {
   await page.goto(jobUrl, { waitUntil: "networkidle", timeout: 30000 });
@@ -330,16 +231,7 @@ async function loginPortal(portal, credentials, headless = true) {
     const cookies = await context.cookies();
     saveCookies(portal, cookies);
 
-    // Try to get profile name
-    let profile = { email: credentials.username };
-    try {
-      if (portal === "linkedin") {
-        const name = await page.$eval(".global-nav__me-photo", (el) => el.alt || "").catch(() => "");
-        profile.name = name;
-      }
-    } catch {}
-
-    return { success: true, profile };
+    return { success: true, profile: { email: credentials.username } };
   } finally {
     await browser.close();
   }

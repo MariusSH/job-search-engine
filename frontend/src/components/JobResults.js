@@ -2117,7 +2117,7 @@ export default function JobResults({ cvData, cvFileId, parsePromise, preferences
       <div className="results-toolbar">
         <div>
           <div className="results-toolbar__title">Job matches {!loading&&<span className="results-toolbar__count">{jobs.length}</span>}</div>
-          {!loading&&jobs.length>0&&<div className="results-toolbar__sub">{[...new Set(jobs.map(j=>j.source).filter(Boolean))].join(", ")||"Indeed"} · {(Array.isArray(preferences.locations)&&preferences.locations.length>0)?preferences.locations.join(", "):(preferences.location||"All locations")}</div>}
+          {!loading&&jobs.length>0&&<div className="results-toolbar__sub">{[...new Set(jobs.map(j=>j.source).filter(Boolean))].join(", ")||"Multiple portals"} · {(Array.isArray(preferences.locations)&&preferences.locations.length>0)?preferences.locations.join(", "):(preferences.location||"All locations")}</div>}
         </div>
         <div className="results-toolbar__filters">
           {[

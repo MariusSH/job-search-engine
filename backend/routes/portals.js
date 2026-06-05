@@ -20,7 +20,7 @@ router.get("/status", (req, res) => {
  * POST /api/portals/login
  * Log in to a portal and store encrypted session cookies.
  *
- * Body: { portal: "indeed"|"linkedin"|..., username, password }
+ * Body: { portal: "glassdoor"|"welcometothejungle"|..., username, password }
  *
  * ⚠️  Credentials are used once to obtain cookies and are NEVER stored.
  */
@@ -44,7 +44,10 @@ router.post("/login", async (req, res) => {
  * POST /api/portals/fetch-job
  * Fetch a job page using the stored authenticated session.
  *
- * Body: { portal: "indeed"|"linkedin"|..., jobUrl: "https://..." }
+ * Body: { portal: "glassdoor"|"welcometothejungle"|..., jobUrl: "https://..." }
+ *
+ * Note: LinkedIn and Indeed are NOT supported. Both prohibit automated access
+ * in their Terms of Service — see README "Excluded portals".
  */
 router.post("/fetch-job", async (req, res) => {
   const { portal, jobUrl } = req.body;

@@ -339,7 +339,7 @@ export default function ApplicationManager({ selectedJobs, generatedMaterials, c
         <p className="text-sm" style={{ color: "var(--warning)" }}>
           ⚠️ <strong>Auto-Apply note:</strong> The browser will open and fill forms automatically.
           You'll always see a preview and confirm before anything is submitted.
-          Some portals (Workday, LinkedIn) may require manual steps.
+          Some portals (notably Workday) may require manual steps.
         </p>
       </div>
 

@@ -14,7 +14,7 @@ An end-to-end AI-powered job search and application platform. Upload your CV, de
 | 📊 Fit Scoring | Each job scored 0–100 against your skills & experience |
 | ✍️ Cover Letter | Personalized cover letters generated per job |
 | 📋 CV Adaptation | CV reordered/reworded to match each role; **changes highlighted in yellow** in DOCX |
-| 🤖 Auto-Apply | Playwright browser automation fills forms on Greenhouse, Lever, LinkedIn, and generic portals |
+| 🤖 Auto-Apply | Playwright browser automation fills forms on Greenhouse, Lever, Workday, and generic portals |
 | ✅ Human-in-the-Loop | You always review and confirm before any submission |
 
 ---
@@ -24,7 +24,7 @@ An end-to-end AI-powered job search and application platform. Upload your CV, de
 - **Backend**: Node.js + Express
 - **Frontend**: React 18
 - **AI**: DeepSeek API (OpenAI-compatible) — `deepseek-v4-pro`
-- **Job Search**: Adzuna, Remotive, Arbeitnow, France Travail, jobs.ch / jobup.ch / JobScout24 / Job-Room / SwissDevJobs / ICTjobs (Indeed MCP disabled under DeepSeek)
+- **Job Search**: Adzuna, Remotive, Arbeitnow, France Travail, Welcome to the Jungle, jobs.ch / jobup.ch / JobScout24 / Job-Room / SwissDevJobs / ICTjobs — all via official APIs. LinkedIn and Indeed intentionally excluded ([see below](#design-decision-excluded-portals)).
 - **Auto-Apply**: Playwright (Chromium)
 - **Document Generation**: docx library (DOCX output)
 - **CV Parsing**: pdf-parse + mammoth
@@ -126,7 +126,7 @@ Then open [http://localhost:3000](http://localhost:3000).
 | Method | Endpoint | Body | Description |
 |---|---|---|---|
 | POST | `/api/jobs/suggest-titles` | `{ cvData, userInterests[] }` | AI-suggested job titles |
-| POST | `/api/jobs/search` | `{ jobTitles[], location, cvData }` | Search + rank jobs via Indeed |
+| POST | `/api/jobs/search` | `{ jobTitles[], location, cvData }` | Multi-portal parallel search + AI ranking |
 | POST | `/api/jobs/score` | `{ cvData, job }` | Score a single job fit |
 | POST | `/api/jobs/generate-materials` | `{ cvData, job }` | Cover letter + adapted CV |
 
@@ -153,11 +153,47 @@ Then open [http://localhost:3000](http://localhost:3000).
 |---|---|
 | **Greenhouse** | ✅ Full (name, email, phone, cover letter) |
 | **Lever** | ✅ Full (name, email, phone, cover letter) |
-| **LinkedIn Easy Apply** | ⚠️ Partial (phone field, rest manual) |
 | **Workday** | ⚠️ Opens browser, manual (complex React app) |
 | **Generic HTML forms** | ✅ Best-effort by label/name/placeholder matching |
 
 > The browser always stays open for you to review before confirming submission.
+
+> **Not supported by design:** LinkedIn Easy Apply, Indeed quick-apply. See [Design decision: Excluded portals](#design-decision-excluded-portals).
+
+---
+
+## Design decision: Excluded portals
+
+LinkedIn and Indeed are intentionally **not** integrated into this project — neither
+for job search nor for auto-apply — even though both would be technically possible.
+
+**Why:**
+
+- **LinkedIn's User Agreement (§8.2)** prohibits "scraping or otherwise copying
+  profiles and other data from the Services," and prohibits automated software
+  accessing the platform without explicit permission. The same applies to logged-in
+  automated session use, which would be required for Easy Apply.
+- **Indeed's Terms of Service (§3)** similarly forbid automated access, including
+  using "any robot, spider, scraper, deep link or other similar automated data
+  gathering or extraction tools."
+
+Building integrations against these platforms would put end users in violation of
+their own user agreements with these services, and would expose the project to
+"inducement of breach of contract" claims even with opt-in flags or disclaimers.
+
+**What I did instead:**
+
+- For job search: integrations only with portals exposing official APIs or
+  explicitly permitting public access — Adzuna, Remotive, Arbeitnow, France Travail
+  (OAuth), Welcome to the Jungle, and the public Swiss portal endpoints.
+- For auto-apply: integrations only with ATS systems that publish their form
+  schemas and are commonly used by companies for candidate-initiated apply flows
+  (Greenhouse, Lever, Workday) plus a generic HTML form filler.
+
+**Tradeoff:** ~20% fewer job listings (since LinkedIn aggregates many postings
+that also appear elsewhere) in exchange for legitimacy and the ability to
+distribute this code openly without legal ambiguity. For my use cases, that
+tradeoff is worth it.
 
 ---
 

@@ -437,46 +437,6 @@ Requirements: ${JSON.stringify((jobOffer.requirements || []).slice(0, 10))}`,
   };
 }
 
-/**
- * Indeed MCP search is not supported on DeepSeek. Returns [] so the
- * orchestrator gracefully falls back to other portals.
- */
-async function searchJobsWithIndeed(jobTitles, location) {
-  if (MOCK_MODE) {
-    const loc = location || "Zurich, Switzerland";
-    return jobTitles.slice(0, 5).flatMap((title, ti) => [
-      {
-        title: `${title}`,
-        company: ["Swisscom", "UBS", "Google Zurich", "Roche", "ABB"][ti % 5],
-        location: loc,
-        salary: "CHF 110,000 – 140,000",
-        postedAt: new Date(Date.now() - ti * 864e5).toISOString(),
-        applyUrl: "https://example.com/apply/mock",
-        description: `We are looking for a talented ${title} to join our team in a collaborative environment.`,
-        responsibilities: ["Design and implement scalable solutions", "Collaborate with cross-functional teams", "Mentor junior engineers"],
-        requirements: ["3+ years experience", "Strong problem-solving skills", "Excellent communication"],
-        source: "indeed",
-        searchQuery: `${title} in ${loc}`,
-      },
-      {
-        title: `Senior ${title}`,
-        company: ["Novartis", "Credit Suisse", "Zurich Insurance", "SIX Group", "Logitech"][ti % 5],
-        location: loc,
-        salary: "CHF 130,000 – 170,000",
-        postedAt: new Date(Date.now() - (ti + 1) * 864e5).toISOString(),
-        applyUrl: "https://example.com/apply/mock-2",
-        description: `Senior ${title} role with leadership opportunities. Drive technical excellence and innovation.`,
-        responsibilities: ["Lead architecture decisions", "Drive technical roadmap", "Build and grow the team"],
-        requirements: ["5+ years experience", "Leadership experience", "System design expertise"],
-        source: "indeed",
-        searchQuery: `${title} in ${loc}`,
-      },
-    ]);
-  }
-  // DeepSeek doesn't support MCP — Indeed is unavailable; other portals still work.
-  return [];
-}
-
 function normalisePostedAt(raw) {
   if (!raw) return new Date().toISOString();
   if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw;
@@ -566,7 +526,6 @@ module.exports = {
   scoreJobFit,
   generateCoverLetter,
   adaptCV,
-  searchJobsWithIndeed,
   rankJobs,
   normalisePostedAt,
 };

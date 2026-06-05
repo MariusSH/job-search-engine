@@ -42,9 +42,9 @@ router.get("/portals", (req, res) => {
   res.json({
     global: [
       // Global
-      { id: "indeed",        name: "Indeed",                flag: "🌍", countries: ["global","usa","uk","france","germany","canada","netherlands","spain","italy","europe"], note: "Largest job site worldwide" },
+      // LinkedIn Jobs and Indeed are intentionally excluded — both prohibit automated
+      // search/access in their Terms of Service. See README "Excluded portals".
       { id: "adzuna",        name: "Adzuna",                flag: "🌍", countries: ["global","uk","usa","germany","france","netherlands","italy","canada","europe"], note: "Aggregator, global coverage", requiresKey: true },
-      { id: "linkedin",      name: "LinkedIn Jobs",         flag: "🌍", countries: ["global","usa","uk","france","germany","canada","netherlands","spain","italy","europe"], note: "Professional network" },
       { id: "remotive",      name: "Remotive",              flag: "🌍", countries: ["global"], note: "Remote-only jobs worldwide" },
       { id: "glassdoor",     name: "Glassdoor",             flag: "🌍", countries: ["global","usa","uk","germany","france","canada"], note: "Jobs + company reviews" },
       // Europe
@@ -139,7 +139,7 @@ router.post("/search", async (req, res) => {
     const [globalResults, swissResults] = await Promise.all([
       searchAllPortals(
         jobTitles, location,
-        portals || ["indeed", "adzuna", "remotive", "arbeitnow", "wttj"]
+        portals || ["adzuna", "remotive", "arbeitnow", "wttj"]
       ),
       useSwiss
         ? searchSwissPortals(

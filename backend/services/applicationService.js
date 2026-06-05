@@ -43,9 +43,6 @@ async function autoFillApplication(job, cvData, coverLetter, options = {}) {
     console.log(`Detected portal: ${strategy} for ${url}`);
 
     switch (strategy) {
-      case "linkedin":
-        await fillLinkedInApplication(page, cvData, coverLetter, result, timeout);
-        break;
       case "workday":
         await fillWorkdayApplication(page, cvData, coverLetter, result, timeout);
         break;
@@ -80,7 +77,7 @@ async function autoFillApplication(job, cvData, coverLetter, options = {}) {
 }
 
 function detectPortalStrategy(url) {
-  if (url.includes("linkedin.com")) return "linkedin";
+  // LinkedIn/Indeed strategies are intentionally absent — see README "Excluded portals".
   if (url.includes("myworkdayjobs.com") || url.includes("workday.com")) return "workday";
   if (url.includes("greenhouse.io")) return "greenhouse";
   if (url.includes("lever.co")) return "lever";
@@ -169,28 +166,6 @@ async function fillWorkdayApplication(page, cvData, coverLetter, result, timeout
     "Workday applications require manual input due to complex form structure.",
     "Please complete the application in the opened browser window."
   );
-}
-
-async function fillLinkedInApplication(page, cvData, coverLetter, result, timeout) {
-  // LinkedIn Easy Apply
-  try {
-    const easyApplyBtn = await page.$('button[data-control-name="jobdetails_topcard_inapply"]');
-    if (easyApplyBtn) {
-      await easyApplyBtn.click();
-      await page.waitForTimeout(2000);
-
-      // Fill phone if requested
-      const phoneField = await page.$('input[id*="phoneNumber"]');
-      if (phoneField && cvData.phone) {
-        await phoneField.fill(cvData.phone);
-        result.filledFields.push("phone");
-      }
-    }
-
-    result.requiresManualAction.push("review_and_submit");
-  } catch (err) {
-    result.skippedFields.push(`LinkedIn fill error: ${err.message}`);
-  }
 }
 
 /**
