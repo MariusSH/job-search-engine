@@ -1,0 +1,352 @@
+/**
+ * multiPortalSearch.js
+ *
+ * Searches multiple job portals in parallel using their free public APIs.
+ * Each adapter returns a normalised job object with the original portal URL preserved.
+ *
+ * Portals:
+ *   - Adzuna        → free API, global coverage, full descriptions
+ *   - Remotive      → free API, remote jobs worldwide
+ *   - Arbeitnow     → free API, strong European coverage
+ *   - France Travail→ free API (Pôle Emploi), French market
+ *   - Indeed MCP    → via Anthropic MCP server
+ *   - WTTJ          → Welcome to the Jungle public API
+ *
+ * All adapters produce the same shape:
+ * {
+ *   id, title, company, location, remote,
+ *   salary, description, responsibilities, requirements,
+ *   skills, postedAt,          ← ISO date
+ *   url,                       ← original portal listing URL (preserved)
+ *   applyUrl,                  ← direct apply URL if different
+ *   source,                    ← portal name
+ *   sourceId,                  ← portal's own job ID
+ * }
+ */
+
+const axios = require("axios");
+
+// Indeed MCP relies on Anthropic's MCP server. We've migrated to DeepSeek,
+// which doesn't support MCP, so the Indeed MCP adapter is disabled in real
+// mode. Other portals (Adzuna, Remotive, jobs.ch, etc.) are unaffected.
+const MOCK_MODE = !process.env.DEEPSEEK_API_KEY;
+const client = null;
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
+
+function toISO(raw) {
+  if (!raw) return new Date().toISOString();
+  if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return new Date(raw).toISOString();
+  const now = Date.now();
+  const m = String(raw).match(/(\d+)\s*(hour|day|week|month)/i);
+  if (m) {
+    const n = parseInt(m[1]);
+    const ms = { hour: 36e5, day: 864e5, week: 6048e5, month: 2592e6 }[m[2].toLowerCase()];
+    return new Date(now - n * ms).toISOString();
+  }
+  if (/today|just|now/i.test(raw)) return new Date().toISOString();
+  return new Date(raw).toISOString();
+}
+
+function safeGet(url, params = {}, timeout = 8000) {
+  return axios.get(url, {
+    params,
+    timeout,
+    headers: { "User-Agent": "JobAI/1.0 (open-source job search tool)" },
+  }).then((r) => r.data).catch((e) => {
+    console.warn(`[multiPortal] GET ${url} failed:`, e.message);
+    return null;
+  });
+}
+
+// ── Adzuna ───────────────────────────────────────────────────────────────────
+// Free tier: 250 req/month per app. Sign up at developer.adzuna.com
+// Env vars: ADZUNA_APP_ID, ADZUNA_API_KEY
+
+async function searchAdzuna(query, location, country = "gb") {
+  const appId  = process.env.ADZUNA_APP_ID;
+  const apiKey = process.env.ADZUNA_API_KEY;
+  if (!appId || !apiKey) return [];
+
+  // Map location to country code
+  const countryMap = {
+    france: "fr", paris: "fr", lyon: "fr", marseille: "fr",
+    uk: "gb", london: "gb", manchester: "gb",
+    germany: "de", berlin: "de", munich: "de",
+    usa: "us", "new york": "us", "san francisco": "us",
+    netherlands: "nl", amsterdam: "nl",
+    spain: "es", barcelona: "es", madrid: "es",
+  };
+  const cc = countryMap[location?.toLowerCase()] || country;
+
+  const data = await safeGet(
+    `https://api.adzuna.com/v1/api/jobs/${cc}/search/1`,
+    {
+      app_id:           appId,
+      app_key:          apiKey,
+      what:             query,
+      where:            location || "",
+      results_per_page: 5,
+      content_type:     "application/json",
+      full_description: 1,
+    }
+  );
+
+  if (!data?.results) return [];
+
+  return data.results.map((j) => ({
+    id:          `adzuna_${j.id}`,
+    title:       j.title,
+    company:     j.company?.display_name || "",
+    location:    j.location?.display_name || location || "",
+    remote:      /remote/i.test(j.title + j.description) ? "Remote" : null,
+    salary:      j.salary_min
+      ? `${Math.round(j.salary_min / 1000)}k–${Math.round((j.salary_max || j.salary_min * 1.3) / 1000)}k`
+      : null,
+    description:     j.description || "",
+    responsibilities:[],
+    requirements:    [],
+    skills:          [],
+    postedAt:        toISO(j.created),
+    url:             j.redirect_url,   // ← original Adzuna listing URL
+    applyUrl:        j.redirect_url,
+    source:          "Adzuna",
+    sourceId:        j.id,
+  }));
+}
+
+// ── Remotive ─────────────────────────────────────────────────────────────────
+// Completely free, no key needed. Remote jobs only.
+
+async function searchRemotive(query) {
+  const data = await safeGet(
+    "https://remotive.com/api/remote-jobs",
+    { search: query, limit: 5 }
+  );
+  if (!data?.jobs) return [];
+
+  return data.jobs.map((j) => ({
+    id:          `remotive_${j.id}`,
+    title:       j.title,
+    company:     j.company_name,
+    location:    "Remote",
+    remote:      "Fully Remote",
+    salary:      j.salary || null,
+    description: j.description?.replace(/<[^>]+>/g, " ").slice(0, 800) || "",
+    responsibilities:[],
+    requirements:[],
+    skills:      j.tags || [],
+    postedAt:    toISO(j.publication_date),
+    url:         j.url,           // ← original Remotive listing URL
+    applyUrl:    j.url,
+    source:      "Remotive",
+    sourceId:    String(j.id),
+  }));
+}
+
+// ── Arbeitnow ─────────────────────────────────────────────────────────────────
+// Free, no key. Strong European coverage. Filterable by remote/location.
+
+async function searchArbeitnow(query, location) {
+  const data = await safeGet(
+    "https://www.arbeitnow.com/api/job-board-api",
+    { search: query }
+  );
+  if (!data?.data) return [];
+
+  const locLower = (location || "").toLowerCase();
+  const jobs = locLower
+    ? data.data.filter(
+        (j) =>
+          j.location?.toLowerCase().includes(locLower) ||
+          /remote/i.test(j.tags?.join(" ") || "") ||
+          j.remote
+      )
+    : data.data;
+
+  return jobs.slice(0, 5).map((j) => ({
+    id:          `arbeitnow_${j.slug}`,
+    title:       j.title,
+    company:     j.company_name,
+    location:    j.location || location || "Europe",
+    remote:      j.remote ? "Remote OK" : null,
+    salary:      null,
+    description: j.description?.replace(/<[^>]+>/g, " ").slice(0, 800) || "",
+    responsibilities:[],
+    requirements:[],
+    skills:      j.tags || [],
+    postedAt:    toISO(j.created_at),
+    url:         j.url,           // ← original Arbeitnow listing URL
+    applyUrl:    j.url,
+    source:      "Arbeitnow",
+    sourceId:    j.slug,
+  }));
+}
+
+// ── France Travail (Pôle Emploi) ──────────────────────────────────────────────
+// Free API. Register at francetravail.io to get CLIENT_ID + CLIENT_SECRET.
+// Env vars: FRANCE_TRAVAIL_CLIENT_ID, FRANCE_TRAVAIL_CLIENT_SECRET
+
+let ftToken = null;
+let ftTokenExpiry = 0;
+
+async function getFTToken() {
+  if (ftToken && Date.now() < ftTokenExpiry) return ftToken;
+  const cid = process.env.FRANCE_TRAVAIL_CLIENT_ID;
+  const sec = process.env.FRANCE_TRAVAIL_CLIENT_SECRET;
+  if (!cid || !sec) return null;
+
+  const r = await axios.post(
+    "https://entreprise.francetravail.fr/connexion/oauth2/access_token?realm=/partenaire",
+    new URLSearchParams({
+      grant_type:    "client_credentials",
+      client_id:     cid,
+      client_secret: sec,
+      scope:         "api_offresdemploiv2 o2dsoffre",
+    }),
+    { headers: { "Content-Type": "application/x-www-form-urlencoded" }, timeout: 8000 }
+  ).catch(() => null);
+
+  if (!r?.data?.access_token) return null;
+  ftToken       = r.data.access_token;
+  ftTokenExpiry = Date.now() + (r.data.expires_in - 60) * 1000;
+  return ftToken;
+}
+
+async function searchFranceTravail(query, location) {
+  const token = await getFTToken();
+  if (!token) return [];
+
+  const data = await axios.get(
+    "https://api.francetravail.io/partenaire/offresdemploi/v2/offres/search",
+    {
+      params: {
+        motsCles:         query,
+        commune:          location?.toLowerCase().includes("paris") ? "75056" : undefined,
+        range:            "0-4",
+        origineOffre:     "1",
+      },
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+      timeout: 8000,
+    }
+  ).then((r) => r.data).catch((e) => { console.warn("[FT]", e.message); return null; });
+
+  if (!data?.resultats) return [];
+
+  return data.resultats.map((j) => ({
+    id:          `ft_${j.id}`,
+    title:       j.intitule,
+    company:     j.entreprise?.nom || "",
+    location:    j.lieuTravail?.libelle || "France",
+    remote:      j.typeTravailEmploi === "TELEWORK" ? "Remote OK" : null,
+    salary:      j.salaire?.libelle || null,
+    description: j.description?.slice(0, 800) || "",
+    responsibilities: [],
+    requirements:     [],
+    skills:           (j.competences || []).map((c) => c.libelle),
+    postedAt:    toISO(j.dateCreation),
+    url:         `https://candidat.francetravail.fr/offres/recherche/detail/${j.id}`,
+    applyUrl:    j.origineOffre?.urlOrigine || `https://candidat.francetravail.fr/offres/recherche/detail/${j.id}`,
+    source:      "France Travail",
+    sourceId:    j.id,
+  }));
+}
+
+// ── WTTJ (Welcome to the Jungle) ─────────────────────────────────────────────
+// Public search endpoint, no auth needed.
+
+async function searchWTTJ(query, location) {
+  const data = await safeGet(
+    "https://api.welcometothejungle.com/api/v1/jobs",
+    {
+      query,
+      page:           1,
+      per_page:       5,
+      contract_type:  "FULL_TIME",
+      ...(location ? { location } : {}),
+    }
+  );
+  if (!data?.jobs) return [];
+
+  return data.jobs.map((j) => ({
+    id:          `wttj_${j.slug}`,
+    title:       j.name,
+    company:     j.organization?.name || "",
+    location:    j.offices?.map((o) => o.city).join(", ") || location || "",
+    remote:      j.remote_level ? `Remote: ${j.remote_level}` : null,
+    salary:      j.salary_period ? `${j.salary_min}–${j.salary_max} ${j.salary_currency}/${j.salary_period}` : null,
+    description: j.profile?.replace(/<[^>]+>/g, " ").slice(0, 800) || "",
+    responsibilities: [],
+    requirements:     [],
+    skills:           (j.contract_type_labels || []),
+    postedAt:    toISO(j.published_at),
+    url:         `https://www.welcometothejungle.com/jobs/${j.slug}`,
+    applyUrl:    `https://www.welcometothejungle.com/jobs/${j.slug}`,
+    source:      "Welcome to the Jungle",
+    sourceId:    j.slug,
+  }));
+}
+
+// ── Indeed via MCP ────────────────────────────────────────────────────────────
+
+async function searchIndeedMCP(query, location) {
+  if (MOCK_MODE) {
+    return [{
+      id: `indeed_mock_${Date.now()}`,
+      title: query,
+      company: "Mock Company (Indeed)",
+      location: location || "Zurich",
+      remote: null,
+      salary: "CHF 100,000 – 130,000",
+      description: `Mock Indeed listing for "${query}". Enable ANTHROPIC_API_KEY for real results.`,
+      responsibilities: ["Design solutions", "Collaborate with teams"],
+      requirements: ["3+ years experience"],
+      skills: ["JavaScript", "React"],
+      postedAt: new Date().toISOString(),
+      url: "https://example.com/indeed-mock",
+      applyUrl: "https://example.com/indeed-mock/apply",
+      source: "Indeed",
+      sourceId: "mock",
+    }];
+  }
+  // Indeed MCP requires the Anthropic SDK. Disabled under DeepSeek.
+  return [];
+}
+
+// ── Orchestrator ──────────────────────────────────────────────────────────────
+
+/**
+ * Search all enabled portals in parallel.
+ * Returns a deduplicated, merged array of normalised job objects.
+ *
+ * @param {string[]} jobTitles
+ * @param {string}   location
+ * @param {string[]} portals  — subset of ["indeed","adzuna","remotive","arbeitnow","francetravail","wttj"]
+ */
+async function searchAllPortals(jobTitles, location, portals = ["indeed", "adzuna", "remotive", "arbeitnow"]) {
+  const query = jobTitles.slice(0, 3).join(" OR ");
+  const tasks = [];
+
+  if (portals.includes("indeed"))       tasks.push(searchIndeedMCP(query, location));
+  if (portals.includes("adzuna"))       tasks.push(searchAdzuna(query, location));
+  if (portals.includes("remotive"))     tasks.push(searchRemotive(query));
+  if (portals.includes("arbeitnow"))    tasks.push(searchArbeitnow(query, location));
+  if (portals.includes("francetravail"))tasks.push(searchFranceTravail(query, location));
+  if (portals.includes("wttj"))         tasks.push(searchWTTJ(query, location));
+
+  const results = await Promise.allSettled(tasks);
+  const all = results
+    .filter((r) => r.status === "fulfilled")
+    .flatMap((r) => r.value || []);
+
+  // Deduplicate by (title + company) — keep first occurrence
+  const seen = new Set();
+  return all.filter((j) => {
+    const key = `${j.title?.toLowerCase()}|${j.company?.toLowerCase()}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+module.exports = { searchAllPortals, toISO };

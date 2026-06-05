@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JobAI — Demo</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,sans-serif;font-size:13px;color:#111;background:#f1f5f9;padding:16px}
+.app{border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;max-width:1100px;margin:0 auto;background:#f8fafc}
+.topbar{background:#fff;border-bottom:1px solid #e2e8f0;padding:8px 14px;display:flex;align-items:center;gap:8px}
+.stepbar{display:flex;background:#fff;border-bottom:1px solid #e2e8f0;overflow-x:auto}
+.stp{display:flex;align-items:center;gap:5px;padding:8px 11px;border-bottom:2px solid transparent;cursor:pointer;flex-shrink:0;user-select:none}
+.stp.act{border-bottom-color:#3b82f6}.stp.dn{border-bottom-color:#22c55e}
+.sn{width:17px;height:17px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:700;border:1px solid #cbd5e1;color:#64748b;flex-shrink:0}
+.stp.act .sn{background:#eff6ff;border-color:#93c5fd;color:#3b82f6}
+.stp.dn .sn{background:#f0fdf4;border-color:#86efac;color:#16a34a}
+.stp .sl{font-size:11px;color:#64748b;white-space:nowrap}
+.stp.act .sl,.stp.dn .sl{color:#111;font-weight:500}
+.body{padding:13px;background:#f8fafc}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;margin-bottom:10px}
+.lbl{font-size:11px;font-weight:600;color:#64748b;margin-bottom:5px;display:block}
+.inp{width:100%;padding:7px 9px;border-radius:7px;border:1px solid #cbd5e1;background:#f8fafc;color:#111;font-size:12px;outline:none;font-family:inherit}
+.inp:focus{border-color:#93c5fd}
+.btn{padding:5px 11px;border-radius:7px;font-size:11px;font-weight:500;cursor:pointer;border:1px solid #e2e8f0;background:transparent;color:#111;display:inline-flex;align-items:center;gap:5px;transition:all .12s;white-space:nowrap;line-height:1;text-decoration:none}
+.btn:hover{background:#f1f5f9}.btn.bi{background:#eff6ff;border-color:#93c5fd;color:#3b82f6}.btn.bs{background:#f0fdf4;border-color:#86efac;color:#16a34a}
+.pill{display:inline-flex;padding:2px 8px;border-radius:100px;font-size:10px;font-weight:500;border:1px solid #e2e8f0;background:#f1f5f9;color:#64748b;cursor:pointer;white-space:nowrap}
+.pi{background:#eff6ff;border-color:#93c5fd;color:#3b82f6}
+.ps{background:#f0fdf4;border-color:#86efac;color:#16a34a}
+.pw{background:#fefce8;border-color:#fde68a;color:#d97706}
+.spin{width:10px;height:10px;border:1.5px solid #e2e8f0;border-top-color:#3b82f6;border-radius:50%;animation:sp .6s linear infinite;display:inline-block;flex-shrink:0}
+@keyframes sp{to{transform:rotate(360deg)}}
+.pg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:5px}
+.pg{padding:6px 7px;border-radius:7px;border:1px solid #e2e8f0;background:#f8fafc;cursor:pointer;text-align:center;transition:all .12s}
+.pg:hover{border-color:#94a3b8}.pg.on{border-color:#93c5fd;background:#eff6ff}
+.g2{display:grid;grid-template-columns:1fr 320px;gap:10px}
+@media(max-width:700px){.g2{grid-template-columns:1fr}}
+.jrow{background:#fff;border:1px solid #e2e8f0;border-radius:10px;margin-bottom:7px;cursor:pointer;overflow:hidden;transition:border-color .12s}
+.jrow:hover{border-color:#94a3b8}.jrow.act{border-color:#3b82f6;box-shadow:0 0 0 2px #eff6ff}.jrow.sel{border-color:#22c55e;box-shadow:0 0 0 2px #f0fdf4}
+.sc{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex-shrink:0}
+.dp{background:#fff;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
+.cb{border-radius:7px;border:1px solid #fde68a;background:#fefce8;padding:7px 9px;margin:3px 0}
+.cb.acc{border-color:#86efac;background:#f0fdf4}.cb.sk{opacity:.5;border-color:#e2e8f0;background:#f8fafc}
+.del{color:#ef4444;text-decoration:line-through;background:#fef2f2;padding:0 2px;border-radius:2px;font-size:11px}
+.ins{color:#16a34a;background:#f0fdf4;padding:0 2px;border-radius:2px;font-size:11px;font-weight:500}
+/* Download buttons */
+.dl-row{display:flex;gap:6px;flex-wrap:wrap;padding:9px 12px;border-top:1px solid #e2e8f0;background:#f8fafc}
+.dl-pdf{padding:7px 13px;border-radius:7px;font-size:11px;font-weight:600;cursor:pointer;border:1px solid #fca5a5;background:#fef2f2;color:#dc2626;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;transition:opacity .12s}
+.dl-pdf:hover{opacity:.8}
+.dl-word{padding:7px 13px;border-radius:7px;font-size:11px;font-weight:600;cursor:pointer;border:1px solid #93c5fd;background:#eff6ff;color:#1d4ed8;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;transition:opacity .12s}
+.dl-word:hover{opacity:.8}
+.dl-copy{padding:7px 13px;border-radius:7px;font-size:11px;font-weight:600;cursor:pointer;border:1px solid #e2e8f0;background:#fff;color:#64748b;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.dl-copy:hover{background:#f1f5f9}
+/* Print / PDF preview */
+#pv{display:none;position:fixed;inset:0;background:#1e293b;z-index:9999;flex-direction:column}
+#pv.open{display:flex}
+#pv-bar{padding:10px 16px;display:flex;align-items:center;gap:10px;flex-shrink:0;flex-wrap:wrap;border-bottom:1px solid #334155}
+#pv-scroll{flex:1;overflow-y:auto;padding:20px}
+#pv-doc{background:#fff;border-radius:8px;padding:32px 40px;max-width:700px;margin:0 auto;font-family:Arial,sans-serif;font-size:11pt;line-height:1.8;color:#111;box-shadow:0 4px 24px rgba(0,0,0,.3)}
+#pv-doc h1{font-size:18pt;text-align:center;margin-bottom:4px}
+.pv-ct{text-align:center;font-size:10pt;color:#555;margin-bottom:16px}
+.pv-sec{font-size:9pt;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#888;border-bottom:1px solid #e5e7eb;padding-bottom:3px;margin:14px 0 7px}
+@media print{
+  body{background:white!important;padding:0!important}
+  .app{display:none!important}
+  #pv{display:block!important;position:static!important;background:none!important}
+  #pv-bar{display:none!important}
+  #pv-scroll{padding:0!important}
+  #pv-doc{box-shadow:none!important;border-radius:0!important;max-width:100%!important;padding:20px!important}
+}
+</style>
+</head>
+<body>
+
+<!-- PDF preview panel -->
+<div id="pv">
+  <div id="pv-bar">
+    <button onclick="closePDF()" style="background:#334155;border:none;color:#94a3b8;cursor:pointer;border-radius:6px;padding:6px 12px;font-size:11px;display:flex;align-items:center;gap:5px">← Back</button>
+    <div style="flex:1">
+      <div id="pv-ttl" style="color:#f1f5f9;font-size:13px;font-weight:600"></div>
+      <div style="color:#64748b;font-size:11px;margin-top:1px">
+        Click <b style="color:#93c5fd">Print / Save as PDF</b> then choose "Save as PDF" in the print dialog
+      </div>
+    </div>
+    <button class="dl-pdf" onclick="window.print()">🖨 Print / Save as PDF</button>
+  </div>
+  <div id="pv-scroll"><div id="pv-doc"></div></div>
+</div>
+
+<div class="app">
+  <div class="topbar">
+    <div style="width:20px;height:20px;background:#eff6ff;border-radius:5px;display:grid;place-items:center;flex-shrink:0">
+      <svg width="11" height="11" viewBox="0 0 16 16" fill="#3b82f6"><polygon points="8,1 10,6 15,6 11,9.5 12.5,14.5 8,11.5 3.5,14.5 5,9.5 1,6 6,6"/></svg>
+    </div>
+    <b style="font-size:14px">JobAI</b>
+    <span style="font-size:11px;color:#64748b">AI job search · Switzerland</span>
+    <span class="pill pw" style="margin-left:auto;cursor:default">DEMO</span>
+  </div>
+  <div class="stepbar" id="sb"></div>
+  <div class="body" id="b"></div>
+</div>
+
+<script>
+const SL=['Upload CV','Preferences','Search & Match','Tailor & Review','Apply'];
+let step=0;
+
+const PORTS=[
+  {id:'jsch',n:'jobs.ch',d:'Largest CH',on:true},{id:'jup',n:'jobup.ch',d:'Romandie FR',on:true},
+  {id:'js24',n:'JobScout24',d:'TX Group',on:true},{id:'jrm',n:'Job-Room',d:'Gov official',on:true},
+  {id:'sdev',n:'SwissDevJobs',d:'Tech+salary',on:true},{id:'ict',n:'ICTjobs.ch',d:'ICT sector',on:false},
+  {id:'xing',n:'XING Jobs',d:'DACH network',on:true},{id:'top',n:'topjobs.ch',d:'Engineering',on:false},
+  {id:'ost',n:'ostjob.ch',d:'East CH',on:false},{id:'jtic',n:'jobtic.ch',d:'Startups',on:false},
+  {id:'fin',n:'financejobs.ch',d:'Finance ZH',on:false},{id:'pha',n:'pharmajobs',d:'Pharma Basel',on:false},
+  {id:'adz',n:'Adzuna CH',d:'Full descs',on:false},
+];
+const LOCS=['Zurich','Geneva','Basel','Bern','Remote'];
+const CVI={name:'Marie Dupont',email:'marie.dupont@gmail.com',phone:'+41 79 123 45 67',loc:'Zurich, CH',
+  skills:['Python','SQL','PyTorch','TensorFlow','NLP','Spark','A/B Testing','Statistical Modelling'],
+  sum:'Data Scientist with 6 years building ML and NLP systems at scale.',
+  ski:'Python, SQL, PyTorch, TensorFlow, NLP, Spark, A/B Testing, Statistical Modelling',
+  j0t:'Senior Data Scientist',j0co:'Zurich Insurance',j0p:'2021–present',
+  j0b:'Built ML models improving risk prediction by 18%. Led A/B experimentation across 4 product teams.',
+  j1t:'Data Scientist',j1co:'Swiss Re',j1p:'2019–2021',
+  j1b:'NLP pipeline for claims classification. Reduced manual review by 40%.',
+  edu:'MSc Data Science, ETH Zürich, 2019'};
+const CHG={
+  j1:[{id:'s',lbl:'Summary',orig:CVI.sum,nw:'NLP-focused Data Scientist with 6 years building production language models for Swiss financial services.'},
+      {id:'b',lbl:'Key bullet',orig:CVI.j0b,nw:'Built NLP-powered risk models improving prediction by 18% at 3M+ claims/year. A/B framework adopted by 4 teams.'}],
+  j2:[{id:'s',lbl:'Summary',orig:CVI.sum,nw:'ML Engineer specialising in large-scale personalisation and recommendation systems.'}]
+};
+const CL_BASE={
+  j1:'Dear Hiring Manager,\n\nWith 6 years building NLP systems for Swiss financial institutions, I am excited to apply. My BERT-based claims pipeline at Swiss Re processed 3M+ items/year with 40% less manual review — directly relevant to your underwriting automation goals.\n\nBest regards,\nMarie Dupont',
+  j2:"Dear Hiring Manager,\n\nBuilding systems for hundreds of millions of users is my next challenge. My Python and Spark background, combined with hands-on A/B experimentation across 4 product teams, maps directly to Spotify's Personalisation team.\n\nBest regards,\nMarie Dupont",
+  j3:'Dear Hiring Manager,\n\nI am applying for the Data Science Lead role at UBS. Having led cross-functional ML projects and mentored junior data scientists at Swiss Re, I am ready to take the next step into formal team leadership.\n\nBest regards,\nMarie Dupont',
+  j4:'Dear Hiring Manager,\n\nThe AI Research Engineer role at your ETH spin-off is a compelling fit. My PyTorch-based NLP work involved fine-tuning transformer models at scale, and I am excited to contribute to enterprise LLM tooling.\n\nBest regards,\nMarie Dupont',
+  j5:'Dear Hiring Manager,\n\nI am applying for the Quantitative Analyst – ML position at Julius Baer. My statistical modelling background and Python expertise, developed across six years in Swiss financial services, provide a strong foundation for ML alpha signals and backtesting.\n\nBest regards,\nMarie Dupont'
+};
+const JOBS=[
+  {id:'j1',t:'Senior Data Scientist – NLP',co:'Zurich Insurance',loc:'Zurich',score:94,portal:'jobs.ch',sal:'CHF 130–160k',ls:'active',url:'https://www.jobs.ch/en/vacancies/',ms:['NLP','PyTorch','Python'],mx:['RLHF'],why:'3 of 4 skills match. RLHF listed as "nice to have" only.',desc:'Lead NLP model development for underwriting and claims intelligence.',req:['5+ yrs ML/NLP','PyTorch expertise','Insurance a plus']},
+  {id:'j2',t:'ML Engineer – Recommendations',co:'Spotify',loc:'Zurich/Remote',score:83,portal:'SwissDevJobs',sal:'CHF 110–140k',ls:'active',url:'https://www.swissdevjobs.ch/',ms:['Python','Spark','A/B Testing'],mx:['Scala'],why:'Core skills match. Scala is optional.',desc:'Build large-scale recommendation systems for 600M+ users globally.',req:['4+ yrs ML engineering','Python and Spark']},
+  {id:'j3',t:'Data Science Lead',co:'UBS',loc:'Zurich',score:78,portal:'XING',sal:'CHF 150–180k',ls:'expired',url:'https://www.xing.com/jobs',ms:['Python','SQL'],mx:['People management'],why:'Technical match strong. Team management not on CV.',desc:'Manage 8 data scientists on wealth management personalisation.',req:['7+ yrs DS incl. lead','Python and SQL']},
+  {id:'j4',t:'AI Research Engineer',co:'ETH Spin-off',loc:'Zurich/Remote',score:71,portal:'jobtic.ch',sal:'CHF 100–130k+eq',ls:'active',url:'https://www.jobtic.ch/',ms:['NLP','PyTorch'],mx:['Open-source'],why:'NLP and PyTorch match. Open-source expected.',desc:'Early-stage AI startup building enterprise LLM tooling.',req:['3+ yrs ML research','PyTorch expertise']},
+  {id:'j5',t:'Quantitative Analyst – ML',co:'Julius Baer',loc:'Zurich',score:62,portal:'financejobs.ch',sal:'CHF 110–140k',ls:'expired',url:'https://www.financejobs.ch/',ms:['Python','Statistical Modelling'],mx:['Finance domain','C++'],why:'Modelling skills match but finance domain and C++ required.',desc:'Algorithmic trading models for Julius Baer.',req:['5+ yrs quant finance','Python and C++']}
+];
+
+const S={cv:0,ports:PORTS.map(p=>({...p})),locs:[],titles:[],sug:0,jobs:null,active:null,sel:[],filter:'all',prep:{},dec:{},clEdits:{},clEditMode:{},appSt:{}};
+
+/* ── TEXT BUILDERS ── */
+function cvTxt(jid){
+  const dec=S.dec[jid]||{},ch=CHG[jid]||[];
+  const g=(id,fb)=>{const c=ch.find(x=>x.id===id);return(c&&dec[id]==='a')?c.nw:fb;};
+  return`${CVI.name}\n${CVI.email} · ${CVI.phone} · ${CVI.loc}\n\nSUMMARY\n${g('s',CVI.sum)}\n\nSKILLS\n${CVI.ski}\n\nEXPERIENCE\n\n${CVI.j0t} | ${CVI.j0co} | ${CVI.j0p}\n${g('b',CVI.j0b)}\n\n${CVI.j1t} | ${CVI.j1co} | ${CVI.j1p}\n${CVI.j1b}\n\nEDUCATION\n${CVI.edu}`;
+}
+function clTxt(jid){return S.clEdits[jid]!==undefined?S.clEdits[jid]:(CL_BASE[jid]||'');}
+function fullTxt(jid,what){
+  const parts=[];
+  if(what!=='cl') parts.push(cvTxt(jid));
+  const cl=clTxt(jid);
+  if(what!=='cv'&&cl) parts.push('COVER LETTER\n\n'+cl);
+  return parts.join('\n\n───────────────\n\n');
+}
+
+/* ── PDF PREVIEW ── */
+function openPDF(jid,what){
+  const j=JOBS.find(x=>x.id===jid);
+  const dec=S.dec[jid]||{},ch=CHG[jid]||[];
+  const g=(id,fb)=>{const c=ch.find(x=>x.id===id);return(c&&dec[id]==='a')?c.nw:fb;};
+  const cl=clTxt(jid);
+  const titles={cv:'Tailored CV',cl:'Cover Letter',both:'CV + Cover Letter'};
+  document.getElementById('pv-ttl').textContent=(titles[what]||'Document')+' — '+(j?j.co:'');
+  let html='';
+  if(what!=='cl'){
+    html+=`<h1>${CVI.name}</h1>
+    <div class="pv-ct">${CVI.email} &nbsp;·&nbsp; ${CVI.phone} &nbsp;·&nbsp; ${CVI.loc}</div>
+    <div class="pv-sec">Summary</div><p>${g('s',CVI.sum)}</p>
+    <div class="pv-sec">Skills</div><p>${CVI.ski}</p>
+    <div class="pv-sec">Experience</div>
+    <p><b>${CVI.j0t}</b> · ${CVI.j0co} · ${CVI.j0p}<br>${g('b',CVI.j0b)}</p>
+    <p><b>${CVI.j1t}</b> · ${CVI.j1co} · ${CVI.j1p}<br>${CVI.j1b}</p>
+    <div class="pv-sec">Education</div><p>${CVI.edu}</p>`;
+  }
+  if(what!=='cv'&&cl){
+    if(what==='both') html+=`<hr style="border:none;border-top:1px solid #e5e7eb;margin:20px 0">`;
+    html+=`<div class="pv-sec">Cover Letter — ${j?j.co:''}</div><p style="white-space:pre-line">${cl}</p>`;
+  }
+  document.getElementById('pv-doc').innerHTML=html||'<p style="color:#94a3b8">No content.</p>';
+  document.getElementById('pv').classList.add('open');
+  document.getElementById('pv').scrollTop=0;
+}
+function closePDF(){document.getElementById('pv').classList.remove('open');}
+
+/* ── WORD DOWNLOAD ── */
+function dlWord(jid,what){
+  const dec=S.dec[jid]||{},ch=CHG[jid]||[];
+  const g=(id,fb)=>{const c=ch.find(x=>x.id===id);return(c&&dec[id]==='a')?c.nw:fb;};
+  const cl=clTxt(jid);
+  const fn=what==='cl'?'Cover_Letter':what==='cv'?'CV':'CV_and_Cover_Letter';
+
+  let body='';
+
+  if(what!=='cl'){
+    // CV section — proper Word-friendly HTML
+    body+=`
+    <h1 style="text-align:center;font-size:20pt;margin-bottom:4pt">${CVI.name}</h1>
+    <p style="text-align:center;font-size:10pt;color:#555;margin-bottom:14pt">
+      ${CVI.email} &nbsp;&bull;&nbsp; ${CVI.phone} &nbsp;&bull;&nbsp; ${CVI.loc}
+    </p>
+    <hr style="border:none;border-top:1pt solid #ccc;margin:10pt 0">
+
+    <h2 style="font-size:10pt;font-weight:bold;letter-spacing:1pt;text-transform:uppercase;color:#888;margin-bottom:6pt">Summary</h2>
+    <p style="font-size:11pt;margin-bottom:12pt">${g('s',CVI.sum)}</p>
+    <hr style="border:none;border-top:1pt solid #ccc;margin:10pt 0">
+
+    <h2 style="font-size:10pt;font-weight:bold;letter-spacing:1pt;text-transform:uppercase;color:#888;margin-bottom:6pt">Skills</h2>
+    <p style="font-size:11pt;margin-bottom:12pt">${CVI.ski}</p>
+    <hr style="border:none;border-top:1pt solid #ccc;margin:10pt 0">
+
+    <h2 style="font-size:10pt;font-weight:bold;letter-spacing:1pt;text-transform:uppercase;color:#888;margin-bottom:8pt">Experience</h2>
+
+    <table width="100%" style="margin-bottom:4pt"><tr>
+      <td style="font-size:12pt;font-weight:bold">${CVI.j0t}</td>
+      <td style="font-size:10pt;color:#888;text-align:right">${CVI.j0p}</td>
+    </tr></table>
+    <p style="font-size:10pt;color:#555;margin-bottom:6pt">${CVI.j0co}</p>
+    <p style="font-size:11pt;padding-left:12pt;border-left:2pt solid #e2e8f0;margin-bottom:14pt">${g('b',CVI.j0b)}</p>
+
+    <table width="100%" style="margin-bottom:4pt"><tr>
+      <td style="font-size:12pt;font-weight:bold">${CVI.j1t}</td>
+      <td style="font-size:10pt;color:#888;text-align:right">${CVI.j1p}</td>
+    </tr></table>
+    <p style="font-size:10pt;color:#555;margin-bottom:6pt">${CVI.j1co}</p>
+    <p style="font-size:11pt;padding-left:12pt;border-left:2pt solid #e2e8f0;margin-bottom:14pt">${CVI.j1b}</p>
+    <hr style="border:none;border-top:1pt solid #ccc;margin:10pt 0">
+
+    <h2 style="font-size:10pt;font-weight:bold;letter-spacing:1pt;text-transform:uppercase;color:#888;margin-bottom:8pt">Education</h2>
+    <table width="100%" style="margin-bottom:4pt"><tr>
+      <td style="font-size:12pt;font-weight:bold">MSc Data Science</td>
+      <td style="font-size:10pt;color:#888;text-align:right">2019</td>
+    </tr></table>
+    <p style="font-size:10pt;color:#555">ETH Zürich</p>`;
+  }
+
+  if(what!=='cv'&&cl){
+    if(what==='both') body+=`<br style="page-break-before:always">`;
+    const j=JOBS.find(x=>x.id===jid);
+    body+=`
+    <h1 style="font-size:16pt;margin-bottom:4pt">Cover Letter</h1>
+    ${j?`<p style="font-size:10pt;color:#888;margin-bottom:16pt">${j.co} &nbsp;&bull;&nbsp; ${j.t}</p>`:''}
+    <div style="font-size:11pt;line-height:1.8;white-space:pre-line">${cl}</div>`;
+  }
+
+  const html=`<html xmlns:o="urn:schemas-microsoft-com:office:office"
+    xmlns:w="urn:schemas-microsoft-com:office:word"
+    xmlns="http://www.w3.org/TR/REC-html40">
+    <head><meta charset="utf-8">
+    <style>
+      body{font-family:Calibri,Arial,sans-serif;margin:2cm;color:#111;font-size:11pt;line-height:1.6}
+      h1{font-family:Calibri,Arial,sans-serif}
+      h2{font-family:Calibri,Arial,sans-serif}
+      p{margin:0 0 8pt 0}
+      table{border-collapse:collapse;width:100%}
+    </style>
+    </head><body>${body}</body></html>`;
+
+  const blob=new Blob(['\ufeff',html],{type:'application/msword'});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');
+  a.href=url;a.download=`JobAI_${fn}_Marie_Dupont.doc`;
+  document.body.appendChild(a);a.click();
+  setTimeout(()=>{document.body.removeChild(a);URL.revokeObjectURL(url);},3000);
+}
+
+/* ── COPY ── */
+function cpTxt(jid,what,bid){
+  const txt=fullTxt(jid,what);
+  const btn=bid?document.getElementById(bid):null;
+  const ok=()=>{if(btn){const t=btn.textContent;btn.textContent='✓ Copied!';setTimeout(()=>btn.textContent=t,2000);}};
+  if(navigator.clipboard){navigator.clipboard.writeText(txt).then(ok).catch(()=>{fb();});}
+  else{fb();}
+  function fb(){const t=document.createElement('textarea');t.value=txt;document.body.appendChild(t);t.select();document.execCommand('copy');document.body.removeChild(t);ok();}
+}
+
+function dlRow(jid,what){
+  const w=what||'both';
+  const pL=w==='cl'?'Save letter as PDF':w==='cv'?'Save CV as PDF':'Save as PDF';
+  const wL=w==='cl'?'Save letter as Word':w==='cv'?'Save CV as Word':'Save as Word';
+  const bid='cp'+jid+w;
+  return`<div class="dl-row">
+    <button class="dl-pdf" onclick="openPDF('${jid}','${w}')">🖨 ${pL}</button>
+    <button class="dl-word" onclick="dlWord('${jid}','${w}')">💾 ${wL}</button>
+    <button id="${bid}" class="dl-copy" onclick="cpTxt('${jid}','${w}','${bid}')">📋 Copy text</button>
+  </div>`;
+}
+
+/* ── RENDER ── */
+function go(n){step=n;render();}
+function render(){
+  document.getElementById('sb').innerHTML=SL.map((l,i)=>`<div class="stp${i===step?' act':i<step?' dn':''}" onclick="go(${i})"><span class="sn">${i<step?'✓':i+1}</span><span class="sl">${l}</span></div>`).join('');
+  document.getElementById('b').innerHTML=[r0,r1,r2,r3,r4][step]();
+  bind();
+}
+
+/* STEP 0 */
+function r0(){
+  if(S.cv)return`<div class="card">
+    <div style="font-weight:600;font-size:13px;margin-bottom:3px">Upload your CV</div>
+    <div style="font-size:11px;color:#64748b;margin-bottom:10px">Parsed successfully.</div>
+    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:11px">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+        <div style="width:34px;height:34px;border-radius:50%;background:#eff6ff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#3b82f6;flex-shrink:0">MD</div>
+        <div><div style="font-weight:600">${CVI.name}</div><div style="font-size:11px;color:#64748b">${CVI.email}</div></div>
+        <span class="pill ps" style="margin-left:auto;cursor:default">✓ Parsed</span>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px">${CVI.skills.map(s=>`<span class="pill pi">${s}</span>`).join('')}</div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:5px">${[['2','Roles'],['8','Skills'],['6y','Exp']].map(([n,l])=>`<div style="text-align:center;padding:6px;background:#fff;border-radius:7px;border:1px solid #e2e8f0"><div style="font-size:17px;font-weight:700">${n}</div><div style="font-size:10px;color:#94a3b8">${l}</div></div>`).join('')}</div>
+    </div>
+    <div style="display:flex;gap:7px;margin-top:10px">
+      <button class="btn" onclick="S.cv=0;render()">↺ Replace</button>
+      <button class="btn bi" onclick="go(1)">Continue →</button>
+    </div></div>`;
+  return`<div class="card">
+    <div style="font-weight:600;font-size:13px;margin-bottom:3px">Upload your CV</div>
+    <div style="font-size:11px;color:#64748b;margin-bottom:11px">PDF, DOCX or TXT — AI extracts your skills, experience and education automatically.</div>
+    <div id="dz" style="border:2px dashed #cbd5e1;border-radius:10px;padding:32px;text-align:center;background:#f8fafc;cursor:pointer" onclick="loadCV()">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-linecap="round" style="margin:0 auto 10px;display:block"><path d="M12 15V3m0 0l-4 4m4-4l4 4M2 17l.621 2.485A2 2 0 004.561 21h14.878a2 2 0 001.94-1.515L22 17"/></svg>
+      <div style="font-size:13px;font-weight:600;margin-bottom:3px">Drag & drop your CV here</div>
+      <div style="font-size:11px;color:#94a3b8">or click to browse — PDF, DOCX, TXT</div>
+    </div>
+    <div style="text-align:center;margin-top:12px">
+      <button class="btn bi" id="demoBtn" style="padding:8px 18px;font-size:12px">⚡ Load demo CV — Marie Dupont, Data Scientist</button>
+    </div></div>`;
+}
+
+/* STEP 1 */
+function r1(){
+  const on=S.ports.filter(p=>p.on).length;
+  return`<div class="card">
+    <div style="font-weight:600;font-size:13px;margin-bottom:3px">Job preferences</div>
+    <div style="font-size:11px;color:#64748b;margin-bottom:12px">Choose portals, location and role — we search all in parallel.</div>
+    <label class="lbl">Swiss job portals — ${on} selected</label>
+    <div class="pg-grid" style="margin-bottom:6px">
+      ${S.ports.map(p=>`<div class="pg${p.on?' on':''}" onclick="tP('${p.id}')">
+        <div style="font-size:9px;font-weight:700;color:${p.on?'#3b82f6':'#94a3b8'}">${p.id.slice(0,4).toUpperCase()}</div>
+        <div style="font-size:10px;font-weight:600;margin-top:1px">${p.n}</div>
+        <div style="font-size:9px;color:${p.on?'#3b82f6':'#94a3b8'}">${p.d}</div>
+      </div>`).join('')}
+    </div>
+    <div style="font-size:11px;color:#94a3b8;margin-bottom:14px">Finance & pharma portals activate automatically based on your job title keywords.</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:13px">
+      <div>
+        <label class="lbl">Location</label>
+        <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:7px">
+          ${LOCS.map(l=>`<span class="pill${S.locs.includes(l)?' pi':''}" onclick="tL('${l}')">${S.locs.includes(l)?'✓ ':''}${l}</span>`).join('')}
+        </div>
+        <input class="inp" placeholder="Other city or canton…" onkeydown="if(event.key==='Enter'&&this.value.trim()){const v=this.value.trim();if(!S.locs.includes(v))S.locs.push(v);this.value='';render();}">
+      </div>
+      <div>
+        <label class="lbl">Work mode</label>
+        <select class="inp" style="margin-bottom:9px"><option>Hybrid</option><option>Remote</option><option>On-site</option><option>Any</option></select>
+        <label class="lbl">Contract</label>
+        <select class="inp"><option>Permanent</option><option>Contract</option><option>Both</option></select>
+      </div>
+    </div>
+    <label class="lbl">Job titles</label>
+    <div style="display:flex;gap:6px;margin-bottom:8px">
+      <input class="inp" id="tiI" placeholder="e.g. Data Scientist, ML Engineer" style="flex:1" onkeydown="if(event.key==='Enter'){this.value.split(',').map(s=>s.trim()).filter(Boolean).forEach(t=>{if(!S.titles.includes(t))S.titles.push(t);});render();}">
+      <button class="btn" id="sugBtn">AI suggest ✨</button>
+    </div>
+    ${S.titles.length?`<div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px">${S.titles.map(t=>`<span class="pill ps">✓ ${t} <button style="background:none;border:none;cursor:pointer;color:#ef4444;padding:0;margin-left:2px;font-size:11px" onclick="S.titles=S.titles.filter(x=>x!=='${t}');render()">✕</button></span>`).join('')}</div>`:''}
+    ${S.sug?`<div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px">${['NLP Research Engineer','ML Platform Engineer','AI Research Scientist','Head of Data Science'].map(t=>`<span class="pill${S.titles.includes(t)?' ps':''}" onclick="S.titles.includes('${t}')?S.titles=S.titles.filter(x=>x!=='${t}'):S.titles.push('${t}');render()">${S.titles.includes(t)?'✓ ':'+ '}${t}</span>`).join('')}</div>`:''}
+    <div style="display:flex;gap:7px">
+      <button class="btn" onclick="go(0)">← Back</button>
+      <button class="btn bi" id="searchBtn">Search ${on} portals →</button>
+    </div></div>`;
+}
+
+/* STEP 2 */
+function filtJ(){if(!S.jobs)return[];if(S.filter==='high')return S.jobs.filter(j=>j.score>=80);if(S.filter==='live')return S.jobs.filter(j=>j.ls==='active');if(S.filter==='sel')return S.jobs.filter(j=>S.sel.includes(j.id));return S.jobs;}
+
+function r2(){
+  const jobs=filtJ(),aj=S.active?JOBS.find(j=>j.id===S.active):null;
+  return`<div>
+    <div class="card" style="margin-bottom:10px">
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:7px">
+        <div><span style="font-weight:600;font-size:13px">Matches</span><span style="font-size:12px;color:#64748b;margin-left:5px">${S.jobs?`(${S.jobs.length} · ${[...new Set(S.jobs.map(j=>j.portal))].length} portals)`:'(not searched yet)'}</span></div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap">
+          ${[['all','All'],['high','Best fit'],['live','Live'],['sel','Saved'+(S.sel.length?' ('+S.sel.length+')':'')]].map(([v,l])=>`<button class="btn${S.filter===v?' bi':''}" style="padding:3px 8px;font-size:10px" onclick="S.filter='${v}';render()">${l}</button>`).join('')}
+          <button class="btn" id="rfBtn">↺</button>
+        </div>
+      </div>
+    </div>
+    <div class="g2">
+      <div>
+        ${!S.jobs?`<div class="card" style="text-align:center;padding:20px;color:#94a3b8">← Set preferences and click Search</div>`:''}
+        ${jobs.length===0&&S.jobs?`<div class="card" style="text-align:center;padding:20px;color:#94a3b8">No jobs match this filter.</div>`:''}
+        ${jobs.map(rJR).join('')}
+        <div style="display:flex;gap:7px;margin-top:3px">
+          <button class="btn" onclick="go(1)">← Back</button>
+          ${S.sel.length?`<button class="btn bi" onclick="go(3)">Tailor & apply (${S.sel.length}) →</button>`:`<span style="font-size:11px;color:#94a3b8;line-height:26px">☆ Save jobs to continue</span>`}
+        </div>
+      </div>
+      <div>${aj?rDP(aj):`<div class="dp" style="padding:22px;text-align:center;color:#94a3b8;font-size:12px">Click a job to see the offer →</div>`}</div>
+    </div>
+  </div>`;
+}
+
+function rJR(j){
+  const hi=j.score>=80,md=j.score>=65;
+  const c=hi?['#dcfce7','#86efac','#16a34a']:md?['#fefce8','#fde68a','#d97706']:['#fef2f2','#fca5a5','#dc2626'];
+  const isSel=S.sel.includes(j.id);
+  return`<div class="jrow${S.active===j.id?' act':''}${isSel?' sel':''}" onclick="S.active='${j.id}';render()">
+    <div style="padding:9px 11px;display:flex;align-items:center;gap:8px">
+      <div class="sc" style="background:${c[0]};border:1px solid ${c[1]};color:${c[2]}">${j.score}%</div>
+      <div style="flex:1;min-width:0">
+        <div style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${j.t}</div>
+        <div style="font-size:11px;color:#64748b;display:flex;flex-wrap:wrap;gap:4px;margin-top:2px">
+          <span>${j.co}</span><span>·</span><span>${j.loc}</span>
+          <span class="pill" style="font-size:9px;cursor:default">${j.portal}</span>
+          <span class="pill pw" style="font-size:9px;cursor:default">${j.sal}</span>
+          <span class="pill${j.ls==='active'?' ps':''}" style="font-size:9px;cursor:default">${j.ls==='active'?'Live':'Expired'}</span>
+        </div>
+      </div>
+      <button class="btn${isSel?' bs':''}" style="font-size:10px;padding:3px 8px;flex-shrink:0" onclick="event.stopPropagation();tS('${j.id}')">${isSel?'★':'☆'} ${isSel?'Saved':'Save'}</button>
+    </div>
+    <div style="height:2px;background:#f1f5f9"><div style="height:100%;width:${j.score}%;background:${c[1]};transition:width .5s"></div></div>
+  </div>`;
+}
+
+function rDP(j){
+  const prep=S.prep[j.id]||'idle';
+  if(prep.startsWith('gen-')){
+    const m={cl:'Writing cover letter…',cv:'Tailoring your CV…',full:'Tailoring CV + cover letter…'};
+    return`<div class="dp" style="padding:28px;text-align:center;flex-direction:column;align-items:center;gap:9px;display:flex">
+      <span class="spin" style="width:18px;height:18px;border-width:2px"></span>
+      <b>${m[prep.split('-')[1]]||'Generating…'}</b>
+      <span style="font-size:11px;color:#64748b">Analysing role against your CV…</span>
+    </div>`;
+  }
+  if(['cl-r','cv-r','full-r'].includes(prep))return rPrep(j);
+  const isLive=j.ls==='active';
+  const hi=j.score>=80,md=j.score>=65;
+  const bc=hi?'#86efac':md?'#fde68a':'#fca5a5';
+  return`<div class="dp">
+    <div style="padding:10px 12px;border-bottom:1px solid #e2e8f0">
+      <div style="display:flex;justify-content:space-between;gap:7px;margin-bottom:5px">
+        <div><div style="font-size:12px;font-weight:600">${j.t}</div><div style="font-size:11px;color:#64748b">${j.co} · ${j.loc}</div></div>
+        <button onclick="S.active=null;render()" style="background:none;border:none;cursor:pointer;color:#94a3b8;font-size:18px;padding:0;flex-shrink:0;line-height:1">✕</button>
+      </div>
+      <div style="display:flex;gap:4px;flex-wrap:wrap">
+        <span class="pill" style="font-size:9px;cursor:default">${j.portal}</span>
+        <span class="pill pw" style="font-size:9px;cursor:default">${j.sal}</span>
+        <span class="pill${isLive?' ps':''}" style="font-size:9px;cursor:default">${isLive?'Live':'Expired'}</span>
+      </div>
+    </div>
+    <div style="padding:9px 12px;border-bottom:1px solid #e2e8f0;background:#f8fafc">
+      <div style="display:flex;justify-content:space-between;margin-bottom:3px">
+        <span style="font-size:11px;font-weight:600">${hi?'Strong':md?'Good':'Partial'} match · ${j.score}%</span>
+        <span style="font-size:11px;color:#64748b">${j.ms.length}/${j.ms.length+j.mx.length} skills</span>
+      </div>
+      <div style="height:4px;background:#e2e8f0;border-radius:2px;overflow:hidden;margin-bottom:6px"><div style="height:100%;width:${j.score}%;background:${bc};border-radius:2px"></div></div>
+      <div style="font-size:11px;color:#64748b;margin-bottom:7px">${j.why}</div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <div><div style="font-size:9px;font-weight:700;color:#16a34a;letter-spacing:.05em;margin-bottom:3px">YOU HAVE</div>${j.ms.map(s=>`<span class="pill ps" style="margin:1px;font-size:9px;cursor:default">${s}</span>`).join('')}</div>
+        ${j.mx.length?`<div><div style="font-size:9px;font-weight:700;color:#d97706;letter-spacing:.05em;margin-bottom:3px">GAPS</div>${j.mx.map(s=>`<span class="pill pw" style="margin:1px;font-size:9px;cursor:default">${s}</span>`).join('')}</div>`:''}
+      </div>
+    </div>
+    <div style="padding:9px 12px;border-bottom:1px solid #e2e8f0;background:${isLive?'#f0fdf4':'#f8fafc'}">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <div style="font-size:11px;color:${isLive?'#16a34a':'#64748b'}">${isLive?'✓ Live on '+j.portal:'Link expired — cached copy available'}</div>
+        <a href="${j.url}" target="_blank" rel="noreferrer" class="btn${isLive?' bi':''}" style="font-size:10px;padding:4px 9px">${isLive?'View ↗':'Cached ↗'}</a>
+      </div>
+    </div>
+    <div style="padding:9px 12px;overflow-y:auto;max-height:150px">
+      <div style="font-size:10px;font-weight:700;letter-spacing:.06em;color:#94a3b8;margin-bottom:5px">ABOUT THE ROLE</div>
+      <div style="font-size:12px;color:#64748b;line-height:1.6;margin-bottom:8px">${j.desc}</div>
+      <div style="font-size:10px;font-weight:700;letter-spacing:.06em;color:#94a3b8;margin-bottom:5px">REQUIREMENTS</div>
+      ${j.req.map(r=>`<div style="font-size:12px;color:#64748b;display:flex;gap:5px;margin-bottom:3px"><span style="color:#cbd5e1">·</span>${r}</div>`).join('')}
+    </div>
+    <div style="padding:9px 12px;border-top:1px solid #e2e8f0;background:#f8fafc;display:flex;flex-direction:column;gap:4px">
+      <div style="font-size:10px;font-weight:700;color:#94a3b8;letter-spacing:.05em;margin-bottom:2px">HOW DO YOU WANT TO APPLY?</div>
+      <a href="${j.url}" target="_blank" rel="noreferrer" style="display:flex;justify-content:space-between;align-items:center;padding:7px 10px;border-radius:7px;border:1px solid #93c5fd;background:#eff6ff;color:#1d4ed8;font-size:11px;font-weight:600;text-decoration:none;margin-bottom:2px">
+        <div>Apply now ↗<div style="font-size:10px;font-weight:400;opacity:.75">Go to ${j.portal} directly</div></div><span>→</span>
+      </a>
+      ${[['cl','Write a cover letter','AI writes · you review + edit before downloading'],['cv','Tailor my CV','AI proposes changes · you decide each one'],['full','Tailor CV + cover letter','Full tailoring — CV changes + letter']].map(([t,lbl,sub])=>`
+      <button style="display:flex;justify-content:space-between;align-items:center;padding:7px 10px;border-radius:7px;border:1px solid #e2e8f0;background:#fff;font-size:11px;font-weight:600;cursor:pointer;width:100%;text-align:left;margin-bottom:2px" onclick="gen('${j.id}','${t}')">
+        <div>${lbl}<div style="font-size:10px;font-weight:400;color:#94a3b8">${sub}</div></div><span>→</span>
+      </button>`).join('')}
+    </div>
+  </div>`;
+}
+
+/* PREP PANEL */
+function rPrep(j){
+  const prep=S.prep[j.id],ch=CHG[j.id]||[],dec=S.dec[j.id]||{};
+  const nP=ch.filter(c=>!dec[c.id]).length,allDone=!ch.length||nP===0;
+  const cl=clTxt(j.id);
+  const isEditing=S.clEditMode[j.id];
+  const dlWhat=prep==='cl-r'?'cl':prep==='cv-r'?'cv':'both';
+
+  // Render a single field inline inside the CV document.
+  // If no change exists for this field, just render the plain text.
+  // If a change exists, show the full track-change block with Accept/Skip inline.
+  function cvField(fieldId, plainText){
+    const c=ch.find(x=>x.id===fieldId);
+    if(!c) return `<span style="font-size:12px;color:#374151;line-height:1.7">${plainText}</span>`;
+    const d=dec[c.id];
+    if(d==='a') return `<span style="font-size:12px;color:#16a34a;line-height:1.7;font-weight:500">${c.nw}</span>
+      <span style="font-size:10px;color:#16a34a;margin-left:6px">✓ accepted</span>
+      <button onclick="setD('${j.id}','${c.id}',null)" style="background:none;border:none;cursor:pointer;font-size:10px;color:#94a3b8;margin-left:4px;text-decoration:underline">undo</button>`;
+    if(d==='r') return `<span style="font-size:12px;color:#374151;line-height:1.7;opacity:.6">${c.orig}</span>
+      <span style="font-size:10px;color:#94a3b8;margin-left:6px">skipped</span>
+      <button onclick="setD('${j.id}','${c.id}',null)" style="background:none;border:none;cursor:pointer;font-size:10px;color:#94a3b8;margin-left:4px;text-decoration:underline">undo</button>`;
+    // pending
+    return `<div style="background:#fefce8;border:1.5px solid #fde68a;border-radius:8px;padding:8px 10px;margin:2px 0">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;flex-wrap:wrap;gap:5px">
+        <span style="font-size:10px;font-weight:700;color:#92400e;letter-spacing:.04em">✏ ${c.lbl}</span>
+        <div style="display:flex;gap:5px">
+          <button onclick="setD('${j.id}','${c.id}','a')" style="padding:3px 10px;border-radius:5px;font-size:10px;font-weight:600;cursor:pointer;border:1px solid #86efac;background:#f0fdf4;color:#16a34a">✓ Accept</button>
+          <button onclick="setD('${j.id}','${c.id}','r')" style="padding:3px 10px;border-radius:5px;font-size:10px;font-weight:600;cursor:pointer;border:1px solid #e2e8f0;background:#f8fafc;color:#64748b">Skip</button>
+        </div>
+      </div>
+      <div style="font-size:12px;line-height:1.7"><span style="color:#ef4444;text-decoration:line-through;background:#fef2f2;padding:1px 3px;border-radius:3px">${c.orig}</span></div>
+      <div style="font-size:11px;color:#94a3b8;margin:3px 0 2px">→ replace with:</div>
+      <div style="font-size:12px;line-height:1.7"><span style="color:#16a34a;background:#f0fdf4;padding:1px 3px;border-radius:3px;font-weight:500">${c.nw}</span></div>
+    </div>`;
+  }
+
+  // Full CV document with track-changes rendered inline per section
+  const cvSec=`<div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:9px;flex-wrap:wrap;gap:5px">
+      <span style="font-size:11px;font-weight:600">${allDone?'✓ All changes reviewed — CV ready to download':nP+' change'+(nP>1?'s':'')+' pending — review below'}</span>
+      ${!allDone?`<div style="display:flex;gap:5px"><button onclick="accAll('${j.id}')" class="btn bs" style="padding:3px 10px;font-size:10px">Accept all</button><button onclick="rejAll('${j.id}')" class="btn" style="padding:3px 10px;font-size:10px">Skip all</button></div>`:''}
+    </div>
+    <div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:18px 20px;font-family:Georgia,serif">
+
+      <!-- Header -->
+      <div style="text-align:center;margin-bottom:12px">
+        <div style="font-size:17px;font-weight:700;color:#111;margin-bottom:3px">${CVI.name}</div>
+        <div style="font-size:11px;color:#64748b">${CVI.email} &nbsp;·&nbsp; ${CVI.phone} &nbsp;·&nbsp; ${CVI.loc}</div>
+      </div>
+      <hr style="border:none;border-top:1px solid #e2e8f0;margin:10px 0">
+
+      <!-- Summary -->
+      <div style="margin-bottom:12px">
+        <div style="font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#94a3b8;margin-bottom:5px">Summary</div>
+        ${cvField('s', CVI.sum)}
+      </div>
+      <hr style="border:none;border-top:1px solid #e2e8f0;margin:10px 0">
+
+      <!-- Skills -->
+      <div style="margin-bottom:12px">
+        <div style="font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#94a3b8;margin-bottom:5px">Skills</div>
+        <span style="font-size:12px;color:#374151;line-height:1.7">${CVI.ski}</span>
+      </div>
+      <hr style="border:none;border-top:1px solid #e2e8f0;margin:10px 0">
+
+      <!-- Experience -->
+      <div style="margin-bottom:12px">
+        <div style="font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#94a3b8;margin-bottom:8px">Experience</div>
+
+        <div style="margin-bottom:10px">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:1px">
+            <div style="font-size:13px;font-weight:700;color:#111">${CVI.j0t}</div>
+            <div style="font-size:11px;color:#94a3b8">${CVI.j0p}</div>
+          </div>
+          <div style="font-size:11px;color:#64748b;margin-bottom:5px">${CVI.j0co}</div>
+          <div style="padding-left:10px;border-left:2px solid #e2e8f0">
+            ${cvField('b', CVI.j0b)}
+          </div>
+        </div>
+
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:1px">
+            <div style="font-size:13px;font-weight:700;color:#111">${CVI.j1t}</div>
+            <div style="font-size:11px;color:#94a3b8">${CVI.j1p}</div>
+          </div>
+          <div style="font-size:11px;color:#64748b;margin-bottom:5px">${CVI.j1co}</div>
+          <div style="padding-left:10px;border-left:2px solid #e2e8f0">
+            <span style="font-size:12px;color:#374151;line-height:1.7">${CVI.j1b}</span>
+          </div>
+        </div>
+      </div>
+      <hr style="border:none;border-top:1px solid #e2e8f0;margin:10px 0">
+
+      <!-- Education -->
+      <div>
+        <div style="font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#94a3b8;margin-bottom:5px">Education</div>
+        <div style="display:flex;justify-content:space-between;align-items:baseline">
+          <div style="font-size:13px;font-weight:700;color:#111">MSc Data Science</div>
+          <div style="font-size:11px;color:#94a3b8">2019</div>
+        </div>
+        <div style="font-size:11px;color:#64748b">ETH Zürich</div>
+      </div>
+
+    </div>
+  </div>`;
+
+  const clSec=`<div>
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:7px;flex-wrap:wrap;gap:5px">
+      <span style="font-size:11px;font-weight:600">Cover letter</span>
+      ${isEditing
+        ?`<div style="display:flex;gap:5px">
+            <button onclick="saveClEdit('${j.id}')" class="btn bs" style="padding:3px 10px;font-size:10px">✓ Save</button>
+            <button onclick="S.clEditMode['${j.id}']=false;render()" class="btn" style="padding:3px 10px;font-size:10px">✕ Cancel</button>
+          </div>`
+        :`<button onclick="S.clEditMode['${j.id}']=true;render()" class="btn" style="padding:3px 10px;font-size:10px">✏ Edit letter</button>`}
+    </div>
+    ${isEditing
+      ?`<textarea id="cl_ta_${j.id}" style="width:100%;min-height:140px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:11px 13px;font-size:12px;line-height:1.75;font-family:inherit;color:#111;resize:vertical;outline:none">${cl}</textarea>`
+      :`<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:11px 13px;font-size:12px;color:#374151;line-height:1.75;white-space:pre-wrap">${cl}</div>`}
+  </div>`;
+
+  // For full-r mode: which sub-step are we on? 1=CV, 2=CL
+  if(!S.fullStep) S.fullStep={};
+  if(prep==='full-r' && !S.fullStep[j.id]) S.fullStep[j.id]=1;
+  const fStep = prep==='full-r' ? (S.fullStep[j.id]||1) : null;
+
+  // Header: show mini stepper for full mode, plain header otherwise
+  const miniStepper = prep==='full-r' ? `
+    <div style="display:flex;align-items:center;gap:0;margin-top:6px">
+      ${[['1','CV changes'],['2','Cover letter']].map(([n,lbl],i)=>{
+        const active=fStep==n, done=(fStep>n);
+        return `<div style="display:flex;align-items:center;gap:0">
+          <div style="display:flex;align-items:center;gap:5px;padding:4px 10px;border-radius:100px;
+            background:${active?'#eff6ff':done?'#f0fdf4':'transparent'};
+            border:1px solid ${active?'#93c5fd':done?'#86efac':'#e2e8f0'}">
+            <div style="width:16px;height:16px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:700;
+              background:${active?'#3b82f6':done?'#22c55e':'#e2e8f0'};color:${active||done?'#fff':'#94a3b8'};flex-shrink:0">
+              ${done?'✓':n}
+            </div>
+            <span style="font-size:10px;font-weight:600;color:${active?'#3b82f6':done?'#16a34a':'#94a3b8'}">${lbl}</span>
+          </div>
+          ${i===0?`<div style="width:20px;height:1px;background:${fStep>1?'#86efac':'#e2e8f0'}"></div>`:''}
+        </div>`;
+      }).join('')}
+    </div>` : '';
+
+  // Footer buttons depend on mode and step
+  let footerBtns='';
+  if(prep==='cv-r'){
+    footerBtns=`${dlRow(j.id,'cv')}
+      <div style="padding:8px 12px;border-top:1px solid #e2e8f0;background:#f8fafc;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <a href="${j.url}" target="_blank" rel="noreferrer" class="btn bi" style="font-size:11px">Apply on ${j.portal} ↗</a>
+        <span style="font-size:10px;color:#94a3b8">or download first</span>
+      </div>`;
+  } else if(prep==='cl-r'){
+    footerBtns=`${dlRow(j.id,'cl')}
+      <div style="padding:8px 12px;border-top:1px solid #e2e8f0;background:#f8fafc;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <a href="${j.url}" target="_blank" rel="noreferrer" class="btn bi" style="font-size:11px">Apply on ${j.portal} ↗</a>
+        <span style="font-size:10px;color:#94a3b8">or download first</span>
+      </div>`;
+  } else if(prep==='full-r'){
+    if(fStep===1){
+      // Step 1 footer: Next button (only enabled when all CV changes reviewed)
+      footerBtns=`<div style="padding:10px 12px;border-top:1px solid #e2e8f0;background:#f8fafc;display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <span style="font-size:11px;color:${allDone?'#16a34a':'#d97706'}">
+          ${allDone?'✓ CV ready':'Review all changes above'}
+        </span>
+        <button onclick="S.fullStep['${j.id}']=2;render()"
+          ${allDone?'':'disabled'}
+          class="btn bi" style="font-size:11px;opacity:${allDone?1:.4}">
+          Next: Cover letter →
+        </button>
+      </div>`;
+    } else {
+      // Step 2 footer: separate downloads for CV and cover letter
+      const bidCV='cpCV'+j.id, bidCL='cpCL'+j.id;
+      footerBtns=`
+        <div style="padding:9px 12px;border-top:1px solid #e2e8f0;background:#f8fafc;display:flex;flex-direction:column;gap:7px">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span style="font-size:10px;font-weight:700;color:#64748b;letter-spacing:.04em;white-space:nowrap;min-width:72px">TAILORED CV</span>
+            <div style="display:flex;gap:5px;flex-wrap:wrap">
+              <button class="dl-pdf" onclick="openPDF('${j.id}','cv')">&#128424; PDF</button>
+              <button class="dl-word" onclick="dlWord('${j.id}','cv')">&#128190; Word</button>
+              <button id="${bidCV}" class="dl-copy" onclick="cpTxt('${j.id}','cv','${bidCV}')">&#128203; Copy</button>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span style="font-size:10px;font-weight:700;color:#64748b;letter-spacing:.04em;white-space:nowrap;min-width:72px">COVER LETTER</span>
+            <div style="display:flex;gap:5px;flex-wrap:wrap">
+              <button class="dl-pdf" onclick="openPDF('${j.id}','cl')">&#128424; PDF</button>
+              <button class="dl-word" onclick="dlWord('${j.id}','cl')">&#128190; Word</button>
+              <button id="${bidCL}" class="dl-copy" onclick="cpTxt('${j.id}','cl','${bidCL}')">&#128203; Copy</button>
+            </div>
+          </div>
+        </div>
+        <div style="padding:8px 12px;border-top:1px solid #e2e8f0;background:#f8fafc;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+          <button onclick="S.fullStep['${j.id}']=1;render()" class="btn" style="font-size:11px">&larr; Back to CV</button>
+          <a href="${j.url}" target="_blank" rel="noreferrer" class="btn bi" style="font-size:11px">Apply on ${j.portal} &#8599;</a>
+        </div>`;
+    }
+  }
+
+  // Body content
+  let bodyContent='';
+  if(prep==='cv-r') bodyContent=cvSec;
+  else if(prep==='cl-r') bodyContent=clSec;
+  else if(prep==='full-r') bodyContent=fStep===1 ? cvSec : clSec;
+
+  return`<div class="dp">
+    <div style="padding:9px 12px;border-bottom:1px solid #e2e8f0;background:#f8fafc;flex-shrink:0">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <div><div style="font-size:12px;font-weight:600">${j.t}</div><div style="font-size:11px;color:#64748b">${j.co}</div></div>
+        <button onclick="S.prep['${j.id}']='idle';if(S.fullStep)delete S.fullStep['${j.id}'];render()" style="background:none;border:none;cursor:pointer;color:#64748b;font-size:11px;display:flex;align-items:center;gap:3px;white-space:nowrap">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>Back
+        </button>
+      </div>
+      ${miniStepper}
+    </div>
+    <div style="padding:11px 12px;overflow-y:auto;max-height:340px;display:flex;flex-direction:column;gap:10px">
+      ${bodyContent}
+    </div>
+    ${footerBtns}
+  </div>`;
+}
+function saveClEdit(jid){const ta=document.getElementById('cl_ta_'+jid);if(ta)S.clEdits[jid]=ta.value;S.clEditMode[jid]=false;render();}
+
+/* STEP 3 */
+function r3(){
+  const jobs=(S.jobs||[]).filter(j=>S.sel.includes(j.id));
+  if(!jobs.length)return`<div class="card">No jobs saved. <button class="btn bi" onclick="go(2)" style="margin-left:8px">← Back</button></div>`;
+  return`<div>
+    <div class="card" style="margin-bottom:10px">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:7px">
+        <span style="font-weight:600;font-size:13px">Tailoring ${jobs.length} application${jobs.length>1?'s':''}</span>
+        <div style="display:flex;gap:5px;flex-wrap:wrap">${jobs.map(j=>`<span class="pill${S.prep[j.id]&&S.prep[j.id]!=='idle'?' ps':' pi'}">${j.co}</span>`).join('')}</div>
+      </div>
+    </div>
+    <div class="g2">
+      <div>${jobs.map(rJR).join('')}<div style="display:flex;gap:7px;margin-top:4px"><button class="btn" onclick="go(2)">← Back</button><button class="btn bi" onclick="go(4)">Continue to apply →</button></div></div>
+      <div>${S.active?rDP(JOBS.find(x=>x.id===S.active)):`<div class="dp" style="padding:20px;text-align:center;color:#94a3b8;font-size:12px">Click a job to tailor it →</div>`}</div>
+    </div>
+  </div>`;
+}
+
+/* STEP 4 */
+function r4(){
+  const jobs=(S.jobs||[]).filter(j=>S.sel.includes(j.id));
+  const sub=Object.values(S.appSt||{}).filter(s=>s==='done').length,tot=jobs.length;
+  return`<div>
+    <div class="card" style="margin-bottom:10px">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div><span style="font-weight:600;font-size:13px">Apply to ${tot} job${tot>1?'s':''}</span><div style="font-size:11px;color:#64748b;margin-top:2px">${sub===tot&&sub>0?'All done! 🎉':sub+' of '+tot+' submitted'}</div></div>
+        ${sub>0?`<span class="pill ps">✓ ${sub} submitted</span>`:''}
+      </div>
+      <div style="height:3px;background:#e2e8f0;border-radius:2px;margin:9px 0 4px;overflow:hidden"><div style="height:100%;width:${tot?Math.round(sub/tot*100):0}%;background:#86efac;transition:width .5s"></div></div>
+    </div>
+    ${jobs.map(j=>{
+      const st=(S.appSt||{})[j.id]||'ready';
+      const dlWhat=S.prep[j.id]==='cl-r'?'cl':S.prep[j.id]==='cv-r'?'cv':'both';
+      const hasCL=!!clTxt(j.id);
+      const bidCV='s4cv'+j.id, bidCL='s4cl'+j.id, bidSingle='s4s'+j.id;
+      const showSep=(dlWhat==='both'&&hasCL);
+      return`<div style="background:${st==='done'?'#f0fdf4':'#fff'};border:1px solid ${st==='done'?'#86efac':'#e2e8f0'};border-radius:10px;padding:11px 13px;margin-bottom:8px">
+        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:7px;margin-bottom:${st==='done'?'0':'10px'}">
+          <div>
+            <div style="font-size:13px;font-weight:600">${j.t}</div>
+            <div style="font-size:11px;color:#64748b;margin-top:2px">${j.co} &middot; <span class="pill" style="font-size:9px;cursor:default">${j.portal}</span>${S.prep[j.id]&&S.prep[j.id]!=='idle'?' <span class="pill ps" style="font-size:9px;cursor:default">&#10003; Tailored</span>':''}</div>
+          </div>
+          ${st==='done'?'<span class="pill ps" style="cursor:default">&#10003; Submitted</span>':`<a href="${j.url}" target="_blank" rel="noreferrer" class="btn bi" style="font-size:11px">Apply on ${j.portal} &#8599;</a>`}
+        </div>
+        ${st!=='done'?`<div style="display:flex;flex-direction:column;gap:6px">
+          ${showSep?`
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <span style="font-size:10px;font-weight:700;color:#64748b;letter-spacing:.04em;min-width:74px">TAILORED CV</span>
+              <div style="display:flex;gap:5px">
+                <button class="dl-pdf" onclick="openPDF('${j.id}','cv')">&#128424; PDF</button>
+                <button class="dl-word" onclick="dlWord('${j.id}','cv')">&#128190; Word</button>
+                <button id="${bidCV}" class="dl-copy" onclick="cpTxt('${j.id}','cv','${bidCV}')">&#128203; Copy</button>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <span style="font-size:10px;font-weight:700;color:#64748b;letter-spacing:.04em;min-width:74px">COVER LETTER</span>
+              <div style="display:flex;gap:5px">
+                <button class="dl-pdf" onclick="openPDF('${j.id}','cl')">&#128424; PDF</button>
+                <button class="dl-word" onclick="dlWord('${j.id}','cl')">&#128190; Word</button>
+                <button id="${bidCL}" class="dl-copy" onclick="cpTxt('${j.id}','cl','${bidCL}')">&#128203; Copy</button>
+              </div>
+            </div>`:`
+            <div style="display:flex;gap:5px;flex-wrap:wrap">
+              <button class="dl-pdf" onclick="openPDF('${j.id}','${dlWhat}')">&#128424; ${dlWhat==='cl'?'Letter as PDF':'CV as PDF'}</button>
+              <button class="dl-word" onclick="dlWord('${j.id}','${dlWhat}')">&#128190; ${dlWhat==='cl'?'Letter as Word':'CV as Word'}</button>
+              <button id="${bidSingle}" class="dl-copy" onclick="cpTxt('${j.id}','${dlWhat}','${bidSingle}')">&#128203; Copy</button>
+            </div>`}
+        </div>`:''}
+      </div>`;
+    }).join('')}
+    <button class="btn" onclick="go(2)">← Back to search</button>
+  </div>`;
+}
+
+/* ACTIONS */
+function tP(id){const p=S.ports.find(x=>x.id===id);if(p)p.on=!p.on;render();}
+function tL(l){S.locs.includes(l)?S.locs=S.locs.filter(x=>x!==l):S.locs.push(l);render();}
+function tS(id){S.sel.includes(id)?S.sel=S.sel.filter(x=>x!==id):S.sel.push(id);render();}
+function gen(id,type){S.prep[id]='gen-'+type;render();setTimeout(()=>{S.prep[id]=type+'-r';if(!S.dec[id])S.dec[id]={};render();},1700);}
+function setD(jid,cid,v){if(!S.dec[jid])S.dec[jid]={};S.dec[jid][cid]=v;render();}
+function accAll(jid){(CHG[jid]||[]).forEach(c=>setD(jid,c.id,'a'));}
+function rejAll(jid){(CHG[jid]||[]).forEach(c=>setD(jid,c.id,'r'));}
+function loadCV(){const dz=document.getElementById('dz');if(dz){dz.style.cssText+=';display:flex;align-items:center;justify-content:center';dz.innerHTML='<span class="spin"></span><span style="font-size:12px;color:#64748b;margin-left:8px">Parsing with AI…</span>';}setTimeout(()=>{S.cv=1;render();},1400);}
+
+function bind(){
+  const d=document.getElementById('demoBtn');
+  if(d)d.onclick=()=>{d.innerHTML='<span class="spin"></span> Parsing…';d.disabled=true;setTimeout(()=>{S.cv=1;render();},1400);};
+  const sg=document.getElementById('sugBtn');
+  if(sg)sg.onclick=()=>{sg.innerHTML='<span class="spin"></span>';sg.disabled=true;setTimeout(()=>{S.sug=1;render();},900);};
+  const sr=document.getElementById('searchBtn');
+  if(sr)sr.onclick=()=>{sr.innerHTML='<span class="spin"></span> Searching…';sr.disabled=true;setTimeout(()=>{S.jobs=JOBS;S.active='j1';go(2);},1800);};
+  const rf=document.getElementById('rfBtn');
+  if(rf)rf.onclick=()=>{rf.innerHTML='<span class="spin"></span>';rf.disabled=true;setTimeout(()=>{rf.innerHTML='↺';rf.disabled=false;},1000);};
+}
+
+render();
+</script>
+</body>
+</html>

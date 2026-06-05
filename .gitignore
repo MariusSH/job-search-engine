@@ -1,0 +1,27 @@
+node_modules/
+.env
+.env.local
+.env.development
+.env.production
+uploads/
+outputs/
+build/
+dist/
+coverage/
+*.log
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE / editor
+.vscode/
+.idea/
+
+# Claude Code local settings (machine-specific paths, permissions)
+.claude/
+
+# Personal sample CV (rename to a placeholder before sharing)
+backend/sample-cv-maria.docx
