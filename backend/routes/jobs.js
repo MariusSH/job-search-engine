@@ -44,6 +44,7 @@ router.get("/portals", (req, res) => {
       // Global
       // LinkedIn Jobs and Indeed are intentionally excluded — both prohibit automated
       // search/access in their Terms of Service. See README "Excluded portals".
+      { id: "greenhouse",    name: "Greenhouse (direct)",   flag: "🌍", countries: ["global","usa","europe","uk"], note: "Anthropic, OpenAI, Stripe, Airbnb, Notion, Hugging Face + 25 more via official ATS API" },
       { id: "adzuna",        name: "Adzuna",                flag: "🌍", countries: ["global","uk","usa","germany","france","netherlands","italy","canada","europe"], note: "Aggregator, global coverage", requiresKey: true },
       { id: "remotive",      name: "Remotive",              flag: "🌍", countries: ["global"], note: "Remote-only jobs worldwide" },
       { id: "glassdoor",     name: "Glassdoor",             flag: "🌍", countries: ["global","usa","uk","germany","france","canada"], note: "Jobs + company reviews" },
@@ -139,7 +140,7 @@ router.post("/search", async (req, res) => {
     const [globalResults, swissResults] = await Promise.all([
       searchAllPortals(
         jobTitles, location,
-        portals || ["adzuna", "remotive", "arbeitnow", "wttj"]
+        portals || ["greenhouse", "adzuna", "remotive", "arbeitnow", "wttj"]
       ),
       useSwiss
         ? searchSwissPortals(

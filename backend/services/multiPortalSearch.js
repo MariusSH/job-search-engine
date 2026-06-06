@@ -10,6 +10,7 @@
  *   - Arbeitnow     → free API, strong European coverage
  *   - France Travail→ free API (Pôle Emploi), French market
  *   - WTTJ          → Welcome to the Jungle public API
+ *   - Greenhouse    → official ATS public boards (Anthropic, OpenAI, Stripe, …)
  *
  * NOT supported: LinkedIn, Indeed — both prohibit automated access in their ToS.
  *
@@ -26,6 +27,7 @@
  */
 
 const axios = require("axios");
+const { GREENHOUSE_COMPANIES } = require("../data/greenhouseCompanies");
 
 // Mock mode is auto-activated when no DeepSeek key is set — returns sample data
 // so the UI can be developed locally without API costs.
@@ -286,6 +288,130 @@ async function searchWTTJ(query, location) {
   }));
 }
 
+// ── Greenhouse (ATS public boards) ────────────────────────────────────────────
+// Official Greenhouse Job Board API. No auth, no key. Each company that hosts on
+// Greenhouse exposes their open positions at:
+//   https://boards-api.greenhouse.io/v1/boards/{token}/jobs?content=true
+//
+// Company list is curated in backend/data/greenhouseCompanies.js — focused on
+// AI labs (Anthropic, OpenAI, Hugging Face, Cohere, Mistral, …) and big tech.
+
+const GREENHOUSE_API = "https://boards-api.greenhouse.io/v1/boards";
+
+function matchesQuery(title, query) {
+  if (!title) return false;
+  const lowerTitle = title.toLowerCase();
+  const terms = query.toLowerCase().split(/\s+or\s+/);
+  return terms.some((t) => t.trim() && lowerTitle.includes(t.trim()));
+}
+
+function matchesLocation(jobLoc, searchLoc) {
+  if (!searchLoc) return true;
+  if (!jobLoc) return true; // unknown location is permissive
+  const j = jobLoc.toLowerCase();
+  const s = searchLoc.toLowerCase();
+  if (/remote/.test(j)) return true;
+  // Loose city/country match
+  return s.split(/[\s,]+/).some((tok) => tok.length > 2 && j.includes(tok));
+}
+
+function stripHtml(html) {
+  if (!html) return "";
+  return html
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+async function fetchGreenhouseBoard(company) {
+  const url = `${GREENHOUSE_API}/${company.token}/jobs`;
+  const data = await safeGet(url, { content: "true" }, 6000);
+  if (!data?.jobs) return [];
+  return data.jobs.map((j) => ({ ...j, _company: company }));
+}
+
+async function searchGreenhouse(query, location) {
+  if (MOCK_MODE) {
+    const loc = location || "Remote";
+    return [
+      {
+        id: "greenhouse_mock_1",
+        title: query.split(/\s+OR\s+/)[0] || "AI Engineer",
+        company: "Anthropic",
+        location: loc,
+        remote: "Hybrid",
+        salary: "$200,000 – $280,000",
+        description: "Build production-grade language model applications. Work directly with researchers on safety-critical deployments. Mock listing — enable DEEPSEEK_API_KEY for live data.",
+        responsibilities: ["Design LLM evaluation frameworks", "Build inference pipelines", "Collaborate with safety research"],
+        requirements: ["3+ years production ML", "Strong systems engineering", "Familiarity with transformer internals"],
+        skills: ["Python", "PyTorch", "Distributed systems"],
+        postedAt: new Date(Date.now() - 86400000).toISOString(),
+        url: "https://boards.greenhouse.io/anthropic",
+        applyUrl: "https://boards.greenhouse.io/anthropic",
+        source: "Greenhouse (Anthropic)",
+        sourceId: "mock",
+      },
+      {
+        id: "greenhouse_mock_2",
+        title: "Senior Data Scientist",
+        company: "Stripe",
+        location: loc,
+        remote: "Remote-OK",
+        salary: "$220,000 – $310,000",
+        description: "Drive data-informed product decisions for payments infrastructure. Mock listing.",
+        responsibilities: ["Build experimentation platform", "Define core metrics", "Mentor analysts"],
+        requirements: ["5+ years applied DS", "Strong SQL + Python", "Causal inference experience"],
+        skills: ["SQL", "Python", "Experimentation"],
+        postedAt: new Date(Date.now() - 2 * 86400000).toISOString(),
+        url: "https://boards.greenhouse.io/stripe",
+        applyUrl: "https://boards.greenhouse.io/stripe",
+        source: "Greenhouse (Stripe)",
+        sourceId: "mock",
+      },
+    ];
+  }
+
+  // Fetch all boards in parallel; broken/404 tokens are silently skipped by safeGet
+  const boards = await Promise.all(
+    GREENHOUSE_COMPANIES.map((c) => fetchGreenhouseBoard(c))
+  );
+
+  const allJobs = boards.flat();
+
+  // Client-side filter by query + location
+  const filtered = allJobs.filter((j) =>
+    matchesQuery(j.title, query) && matchesLocation(j.location?.name, location)
+  );
+
+  // Cap results to keep response sizes reasonable (orchestrator dedupes after)
+  return filtered.slice(0, 40).map((j) => {
+    const desc = stripHtml(j.content);
+    return {
+      id:          `greenhouse_${j._company.token}_${j.id}`,
+      title:       j.title,
+      company:     j._company.name,
+      location:    j.location?.name || location || "",
+      remote:      /remote/i.test(j.location?.name || "") ? "Remote" : null,
+      salary:      null,
+      description: desc.slice(0, 800),
+      responsibilities: [],
+      requirements:     [],
+      skills:           [],
+      postedAt:    toISO(j.updated_at),
+      url:         j.absolute_url,
+      applyUrl:    j.absolute_url,
+      source:      `Greenhouse (${j._company.name})`,
+      sourceId:    String(j.id),
+    };
+  });
+}
+
 // ── Orchestrator ──────────────────────────────────────────────────────────────
 
 /**
@@ -297,9 +423,9 @@ async function searchWTTJ(query, location) {
  *
  * @param {string[]} jobTitles
  * @param {string}   location
- * @param {string[]} portals  — subset of ["adzuna","remotive","arbeitnow","francetravail","wttj"]
+ * @param {string[]} portals  — subset of ["adzuna","remotive","arbeitnow","francetravail","wttj","greenhouse"]
  */
-async function searchAllPortals(jobTitles, location, portals = ["adzuna", "remotive", "arbeitnow"]) {
+async function searchAllPortals(jobTitles, location, portals = ["adzuna", "remotive", "arbeitnow", "greenhouse"]) {
   const query = jobTitles.slice(0, 3).join(" OR ");
   const tasks = [];
 
@@ -308,6 +434,7 @@ async function searchAllPortals(jobTitles, location, portals = ["adzuna", "remot
   if (portals.includes("arbeitnow"))    tasks.push(searchArbeitnow(query, location));
   if (portals.includes("francetravail"))tasks.push(searchFranceTravail(query, location));
   if (portals.includes("wttj"))         tasks.push(searchWTTJ(query, location));
+  if (portals.includes("greenhouse"))   tasks.push(searchGreenhouse(query, location));
 
   const results = await Promise.allSettled(tasks);
   const all = results
