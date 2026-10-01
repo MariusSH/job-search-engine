@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import axios from "axios";
 import toast from "react-hot-toast";
+import PortalHealthPanel from "./PortalHealthPanel";
 import OfferViewer from "./LinkFallback";
 
 const API = process.env.REACT_APP_API_URL || "";
@@ -31,17 +32,22 @@ function ScoreBadge({ score }) {
   return <div className={`score-badge ${cls}`}>{score}%</div>;
 }
 
-function JobRow({ job, isActive, isSelected, onActivate, onToggle, onPrepare, hasMaterials, isGenerating, application }) {
+function JobRow({ job, isActive, isSelected, isNew, onActivate, onToggle, onPrepare, hasMaterials, isGenerating, application }) {
   const date = postedLabel(job.postedAt);
   const isApplied = application?.status === "submitted";
   return (
-    <div className={`job-row${isActive?" job-row--active":""}${isSelected?" job-row--selected":""}${isApplied?" job-row--applied":""}`}
+    <div className={`job-row${isActive?" job-row--active":""}${isSelected?" job-row--selected":""}${isApplied?" job-row--applied":""}${isNew?" job-row--new":""}`}
       onClick={() => onActivate(job.id)}>
       <div className="job-row__main">
         <ScoreBadge score={job.fitScore||0} />
         <div className="job-row__info">
           <div className="job-row__title">
             {job.title}
+            {isNew && !isApplied && (
+              <span className="new-badge" title="Not shown in your previous searches">
+                NEW
+              </span>
+            )}
             {isApplied && (
               <span className="applied-badge" title={`Applied ${relativeFromNow(application.appliedAt)}`}>
                 ✓ Applied
@@ -182,17 +188,76 @@ function JobDetail({ job, isSelected, onToggle, onPrepare, hasMaterials, isGener
           </>
         ) : (
           <>
-            <button className="btn btn-primary" onClick={()=>onPrepare(job)} disabled={isGenerating}>
+            <button
+              className="btn btn-primary"
+              style={{ fontSize: 14, padding: "12px 20px", fontWeight: 700, width: "100%" }}
+              onClick={()=>onPrepare(job)}
+              disabled={isGenerating}
+            >
               {isGenerating
-                ?<><span className="spinner"/>Preparing…</>
-                :hasMaterials?"View application":"Prepare application"}
-            </button>
-            <button className={`btn ${isSelected?"btn-success":"btn-secondary"}`} onClick={()=>onToggle(job.id)}>
-              {isSelected?"✓ Selected":"Select & apply"}
+                ? <><span className="spinner"/>Tailoring your CV…</>
+                : hasMaterials
+                  ? `📝 Review & apply to ${job.company} →`
+                  : `✨ Tailor CV & cover letter for ${job.company} →`}
             </button>
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+/* ── Word-level diff — LCS on tokens, then merged into equal/removed/added runs.
+     Used inside change cards so a paragraph with two-word edits doesn't render
+     as a full strikethrough / full-green rewrite (the old behavior).
+     Complexity O(m*n); fine for CV paragraphs (< 500 tokens). */
+function wordDiff(before, after) {
+  const tokenize = (s) => (s || "").match(/\S+|\s+/g) || [];
+  const A = tokenize(before);
+  const B = tokenize(after);
+  const m = A.length, n = B.length;
+  if (m === 0 && n === 0) return [];
+
+  // LCS DP — Uint16Array cap of 65535 tokens is plenty for a CV field.
+  const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      dp[i][j] = A[i - 1] === B[j - 1]
+        ? dp[i - 1][j - 1] + 1
+        : Math.max(dp[i - 1][j], dp[i][j - 1]);
+    }
+  }
+
+  const ops = [];
+  let i = m, j = n;
+  while (i > 0 && j > 0) {
+    if (A[i - 1] === B[j - 1])       { ops.unshift({ type: "eq",  text: A[i - 1] }); i--; j--; }
+    else if (dp[i - 1][j] >= dp[i][j - 1]) { ops.unshift({ type: "del", text: A[i - 1] }); i--; }
+    else                              { ops.unshift({ type: "ins", text: B[j - 1] }); j--; }
+  }
+  while (i > 0) { ops.unshift({ type: "del", text: A[i - 1] }); i--; }
+  while (j > 0) { ops.unshift({ type: "ins", text: B[j - 1] }); j--; }
+
+  // Merge adjacent runs of the same type so we render fewer, cleaner spans.
+  const merged = [];
+  for (const op of ops) {
+    const last = merged[merged.length - 1];
+    if (last && last.type === op.type) last.text += op.text;
+    else merged.push({ ...op });
+  }
+  return merged;
+}
+
+function UnifiedDiff({ before, after, multiline }) {
+  const segs = React.useMemo(() => wordDiff(before, after), [before, after]);
+  const styles = {
+    eq:  { color: "#222" },
+    del: { color: "#c0392b", textDecoration: "line-through", background: "rgba(192,57,43,0.08)", padding: "0 2px", borderRadius: 2 },
+    ins: { color: "#1e7e34", background: "rgba(39,174,96,0.14)", padding: "0 2px", borderRadius: 2 },
+  };
+  return (
+    <div style={{ lineHeight: 1.6, whiteSpace: multiline ? "pre-wrap" : "normal", fontSize: 14 }}>
+      {segs.map((s, i) => <span key={i} style={styles[s.type]}>{s.text}</span>)}
     </div>
   );
 }
@@ -347,6 +412,14 @@ function ChangeCard({ index, change, decision, label, onDecide, onEdit }) {
     return <div style={{ ...baseStyle, lineHeight: 1.5 }}>{text}</div>;
   };
 
+  // Unified word-level diff — replaces the old "whole thing struck through / whole
+  // thing green" view. Neutral text is shown as-is; only the actually-changed
+  // words get strikethrough or highlight, so a paragraph that swaps two words
+  // no longer looks like a full rewrite.
+  const renderUnified = (before, after) => (
+    <UnifiedDiff before={before || ""} after={after || ""} multiline={isMultiline} />
+  );
+
   return (
     <div style={{
       background: "#fff", borderRadius: 6, padding: "10px 12px",
@@ -367,16 +440,11 @@ function ChangeCard({ index, change, decision, label, onDecide, onEdit }) {
         </div>
       )}
 
-      {/* Before / after */}
-      <div style={{ fontSize: 12, marginBottom: 8 }}>
-        {change.original && (
-          <>
-            <div style={{ fontSize: 10, color: "#999", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 2 }}>Original</div>
-            <div style={{ marginBottom: 8 }}>{renderText(change.original, "del")}</div>
-          </>
-        )}
-        <div style={{ fontSize: 10, color: "#999", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 2 }}>
-          {change.original ? "Suggested" : "New addition"}
+      {/* Word-level diff — one unified view instead of two blocks.
+          Unchanged words render neutrally; only real edits are marked. */}
+      <div style={{ fontSize: 13, marginBottom: 8 }}>
+        <div style={{ fontSize: 10, color: "#999", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 4 }}>
+          {change.original ? "Suggested change" : "New addition"}
         </div>
         {editing ? (
           <textarea
@@ -396,6 +464,8 @@ function ChangeCard({ index, change, decision, label, onDecide, onEdit }) {
             autoFocus
             placeholder={isMultiline ? "One bullet per line. Ctrl+Enter to save, Esc to cancel." : "Ctrl+Enter to save, Esc to cancel."}
           />
+        ) : change.original ? (
+          renderUnified(change.original, change.adapted)
         ) : (
           renderText(change.adapted, "ins")
         )}
@@ -1239,14 +1309,21 @@ function MaterialsPanel({ job, material, cvData, cvFileId, onClose, onRetargetRo
   };
 
   // Build structured changes from cvChanges
-  const buildChanges = (mat) =>
-    (mat.cvChanges || []).map((c, i) => ({
-      id: String(i),
-      field: c.field || "",
-      original: c.original || "",
-      adapted: c.adapted || "",
-      reason: c.reason || "Adapted for this role",
-    }));
+  const buildChanges = (mat) => {
+    // Normalise both sides before comparing — the LLM sometimes returns a "change"
+    // where original and adapted are byte-identical (or differ only in whitespace),
+    // which previously rendered as a fake track-change strikethrough/insert pair.
+    const norm = (s) => (s == null ? "" : String(s)).replace(/\s+/g, " ").trim().toLowerCase();
+    return (mat.cvChanges || [])
+      .map((c, i) => ({
+        id: String(i),
+        field: c.field || "",
+        original: c.original || "",
+        adapted: c.adapted || "",
+        reason: c.reason || "Adapted for this role",
+      }))
+      .filter((c) => norm(c.original) !== norm(c.adapted));
+  };
 
   const [changesState, setChangesState] = useState(() => buildChanges(material));
   const changes = changesState;
@@ -1343,6 +1420,38 @@ function MaterialsPanel({ job, material, cvData, cvFileId, onClose, onRetargetRo
   const downloadFinalCV = async (format) => {
     setDownloading("cv-" + format);
     try {
+      // Preserve-original path: when the user uploaded a .docx, we edit it
+      // in place (fonts, table, bullets — everything she designed). Falls back
+      // to the rebuild-from-scratch /review endpoint if the docx adapter
+      // can't match any change against the original text, or if the source
+      // wasn't a docx (PDF/TXT uploads).
+      const isDocxSource = format === "docx"
+        && typeof cvData?._fileId === "string"
+        && /\.docx?$/i.test(cvData._fileId);
+
+      if (isDocxSource) {
+        try {
+          const { data } = await axios.post(`${API}/api/documents/adapt-original-cv`, {
+            fileId:    cvData._fileId,
+            changes:   changes.map((c, i) => ({ ...c, index: i })),
+            decisions,
+            company:   job.company,
+          });
+          await triggerDownload(data.downloadPath);
+          const warn = (data.unmatched || []).length;
+          toast.success(
+            `CV saved — ${data.appliedCount} changes applied to your original file` +
+            (warn > 0 ? ` (${warn} couldn't be matched and were skipped)` : "")
+          );
+          setSavedOnce(true);
+          return;
+        } catch (err) {
+          // Soft fallback: rebuild-from-scratch path
+          console.warn("[adapt-original-cv] failed, falling back to /review", err?.response?.data || err);
+          toast("Couldn't edit your original file — generating a clean rebuild instead", { icon: "ℹ️" });
+        }
+      }
+
       const endpoint = format === "pdf" ? "/api/documents/review-pdf" : "/api/documents/review";
       const { data } = await axios.post(`${API}${endpoint}`, reviewPayload());
       if (data.isPrintPage) {
@@ -2012,12 +2121,16 @@ function MaterialsPanel({ job, material, cvData, cvFileId, onClose, onRetargetRo
   );
 }
 
-export default function JobResults({ cvData, cvFileId, parsePromise, preferences, applications = {}, onJobsSelected, onBack }) {
+export default function JobResults({ cvData, cvFileId, parsePromise, preferences, applications = {}, seenJobIds = [], onCommitSeen, onJobsSelected, onBack }) {
   const [jobs,setJobs]=useState([]);
   const [loading,setLoading]=useState(true);
   const [loadingMsg,setLoadingMsg]=useState("Searching…");
   const [activeId,setActiveId]=useState(null);
   const [selected,setSelected]=useState([]);
+  const [showPortalHealth,setShowPortalHealth]=useState(false);
+  // Snapshot of the "seen" set at the moment this Results screen mounted.
+  // We compare against this so a job doesn't lose its NEW badge mid-view.
+  const [seenSnapshot] = useState(() => new Set(seenJobIds));
   const [materials,setMaterials]=useState({});
   const [generatingId,setGeneratingId]=useState(null);
   const [filter,setFilter]=useState("all");
@@ -2044,6 +2157,10 @@ export default function JobResults({ cvData, cvFileId, parsePromise, preferences
       const withIds=(data.jobs||[]).map((j,i)=>({...j,id:j.id||`job_${i}`}));
       setJobs(withIds);
       if(withIds.length)setActiveId(withIds[0].id);
+      // Mark everything we just rendered as seen — but only after we've
+      // captured the current-view seenSnapshot above, so NEW badges stick
+      // until the next reload/search.
+      if (onCommitSeen && withIds.length) onCommitSeen(withIds.map((j) => j.id));
     }catch(err){toast.error("Job search failed: "+(err.response?.data?.error||err.message));}
     finally{setLoading(false);}
   };
@@ -2084,10 +2201,13 @@ export default function JobResults({ cvData, cvFileId, parsePromise, preferences
   const filtered=()=>{
     if(filter==="high")return jobs.filter(j=>(j.fitScore||0)>=80);
     if(filter==="recent")return jobs.filter(j=>j.postedAt&&(Date.now()-new Date(j.postedAt))/864e5<=7);
+    if(filter==="new")return jobs.filter(j=>!seenSnapshot.has(j.id));
     if(filter==="sel")return jobs.filter(j=>selected.includes(j.id));
     if(filter==="applied")return jobs.filter(j=>applications[j.id]?.status==="submitted");
     return jobs;
   };
+
+  const newCount = jobs.filter((j) => !seenSnapshot.has(j.id)).length;
 
   const activeJob=jobs.find(j=>j.id===activeId);
 
@@ -2124,14 +2244,20 @@ export default function JobResults({ cvData, cvFileId, parsePromise, preferences
             ["all","All"],
             ["high","Best fit"],
             ["recent","Last 7 days"],
+            ...(newCount>0?[["new",`✨ NEW (${newCount})`]]:[]),
             ["sel",`Selected${selected.length?` (${selected.length})`:""}`],
             ...(submittedCount>0?[["applied",`Applied (${submittedCount})`]]:[]),
           ].map(([v,l])=>(
             <button key={v} className={`btn btn-sm${filter===v?" btn-sm--active":""}${v==="applied"?" btn-sm--applied":""}`} onClick={()=>setFilter(v)}>{l}</button>
           ))}
+          <button className="btn btn-sm" onClick={()=>setShowPortalHealth(v=>!v)} title="Show per-portal live status — success rate, latency, last error">
+            {showPortalHealth ? "✕ Health" : "📊 Health"}
+          </button>
           <button className="btn btn-sm" onClick={fetchJobs} disabled={loading}>{loading?<span className="spinner"/>:"↻"}</button>
         </div>
       </div>
+
+      {showPortalHealth && <PortalHealthPanel onClose={()=>setShowPortalHealth(false)} />}
 
       {loading?(
         <div className="results-loading"><span className="spinner" style={{width:28,height:28}}/><p>{loadingMsg}</p></div>
@@ -2144,6 +2270,7 @@ export default function JobResults({ cvData, cvFileId, parsePromise, preferences
               ?<div className="results-empty-filter">No jobs match this filter.</div>
               :filtered().map(job=>(
                 <JobRow key={job.id} job={job} isActive={activeId===job.id} isSelected={selected.includes(job.id)}
+                  isNew={!seenSnapshot.has(job.id)}
                   onActivate={activate} onToggle={toggleJob} onPrepare={prepareApplication}
                   hasMaterials={!!materials[job.id]} isGenerating={generatingId===job.id}
                   application={applications[job.id]}/>
@@ -2251,6 +2378,8 @@ export default function JobResults({ cvData, cvFileId, parsePromise, preferences
         .job-row--applied{border-color:rgba(16,185,129,.55)!important;background:linear-gradient(0deg,rgba(16,185,129,.03),rgba(16,185,129,.03)),var(--bg-card)}
         .job-row--applied .job-row__footer{background:rgba(16,185,129,.06)}
         .applied-badge{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:100px;font-size:10px;font-weight:600;background:rgba(16,185,129,.12);color:var(--success);border:1px solid rgba(16,185,129,.4);vertical-align:middle}
+        .new-badge{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:100px;font-size:9px;font-weight:700;letter-spacing:.08em;background:linear-gradient(135deg,#4f6df5,#7c5cff);color:#fff;border:1px solid rgba(79,109,245,.5);vertical-align:middle;box-shadow:0 1px 3px rgba(79,109,245,.4)}
+        .job-row--new{border-left:3px solid #4f6df5}
         .applied-pill{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:100px;font-size:11px;font-weight:600;background:rgba(16,185,129,.12);color:var(--success);border:1px solid rgba(16,185,129,.4)}
         .applied-pill--lg{padding:6px 14px;font-size:12px}
 

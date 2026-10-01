@@ -1,5 +1,6 @@
 const express = require("express");
 const { autoFillApplication } = require("../services/applicationService");
+const { isSafeHttpUrl } = require("../services/safePath");
 
 const router = express.Router();
 
@@ -23,6 +24,12 @@ router.post("/auto-fill", async (req, res) => {
     return res.status(400).json({
       error: "Job must have an applyUrl to auto-fill",
     });
+  }
+
+  // The browser fills this page with the user's personal data — only ever open
+  // public http(s) URLs, never file://, localhost or the LAN.
+  if (!isSafeHttpUrl(job.applyUrl)) {
+    return res.status(400).json({ error: "applyUrl must be a public http(s) link" });
   }
 
   try {

@@ -4,9 +4,21 @@ const {
   fetchJobAuthenticated,
   getPortalStatuses,
   revokeSession,
+  PORTAL_CONFIGS,
 } = require("../services/portalSessionService");
+const portalHealth = require("../services/portalHealth");
 
 const router = express.Router();
+const SERVER_START = new Date().toISOString();
+
+/**
+ * GET /api/portals/health
+ * Per-portal live stats: success rate, last success, avg latency, last error.
+ * Process-local — resets on server restart.
+ */
+router.get("/health", (req, res) => {
+  res.json({ portals: portalHealth.snapshot(), serverStartedAt: SERVER_START });
+});
 
 /**
  * GET /api/portals/status
@@ -61,9 +73,8 @@ router.post("/fetch-job", async (req, res) => {
     const data = await fetchJobAuthenticated(portal, jobUrl, headless);
     res.json(data);
   } catch (err) {
-    res.status(err.message.includes("No active session") ? 401 : 500).json({
-      error: err.message,
-    });
+    const status = err.status || (err.message.includes("No active session") ? 401 : 500);
+    res.status(status).json({ error: err.message });
   }
 });
 
@@ -72,6 +83,9 @@ router.post("/fetch-job", async (req, res) => {
  * Revoke and delete a stored portal session.
  */
 router.delete("/:portal/session", (req, res) => {
+  if (!PORTAL_CONFIGS[req.params.portal]) {
+    return res.status(400).json({ error: "Unsupported portal" });
+  }
   revokeSession(req.params.portal);
   res.json({ success: true });
 });

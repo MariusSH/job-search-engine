@@ -5,6 +5,8 @@ node_modules/
 .env.production
 uploads/
 outputs/
+# Encrypted portal cookies + their encryption key
+.sessions/
 build/
 dist/
 coverage/
@@ -25,3 +27,6 @@ desktop.ini
 
 # Personal sample CV (rename to a placeholder before sharing)
 backend/sample-cv-maria.docx
+
+# One-off personal application scripts (contain real contact details)
+scripts/

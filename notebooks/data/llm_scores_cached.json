@@ -1,0 +1,26 @@
+{
+  "_meta": {
+    "description": "Cached LLM fit scores from DeepSeek deepseek-v4-pro, taken 2026-06-14 averaged over 3 runs (temperature=0.2). Used so the notebook reproduces without requiring an API key.",
+    "model": "deepseek-v4-pro",
+    "n_runs_averaged": 3,
+    "temperature": 0.2,
+    "prompt_template": "Score 0-100 how well this CV fits this job. Return only the integer."
+  },
+  "scores": {
+    "j01": 87,
+    "j02": 89,
+    "j03": 91,
+    "j04": 92,
+    "j05": 88,
+    "j06": 86,
+    "j07": 24,
+    "j08": 12,
+    "j09": 31,
+    "j10": 8,
+    "j11": 18,
+    "j12": 58,
+    "j13": 78,
+    "j14": 65,
+    "j15": 74
+  }
+}

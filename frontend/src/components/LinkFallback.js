@@ -85,7 +85,26 @@ export default function OfferViewer({ job, linkStatus }) {
 
       {/* Actions */}
       <div style={styles.actions}>
-        {/* Primary: open full offer */}
+        {/* Always-available escape hatch: open the live portal URL directly.
+            This works even when our cache is empty/broken/bot-blocked. */}
+        {job?.url && (
+          <a
+            href={job.url}
+            target="_blank"
+            rel="noreferrer"
+            style={{ textDecoration: "none" }}
+          >
+            <button style={{ ...styles.btn, ...styles.btnPrimary }}>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/>
+                <polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>
+              </svg>
+              View on {job.source || "portal"} ↗
+            </button>
+          </a>
+        )}
+
+        {/* Cached copy — the one served by our backend */}
         {cacheStatus?.cached ? (
           <a
             href={offerUrl}
@@ -93,12 +112,12 @@ export default function OfferViewer({ job, linkStatus }) {
             rel="noreferrer"
             style={{ textDecoration: "none" }}
           >
-            <button style={{ ...styles.btn, ...styles.btnPrimary }}>
+            <button style={{ ...styles.btn, ...styles.btnSecondary }}>
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                 <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/>
                 <line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="15" y2="17"/>
               </svg>
-              View full offer ↗
+              View cached copy
             </button>
           </a>
         ) : (
@@ -107,7 +126,7 @@ export default function OfferViewer({ job, linkStatus }) {
             onClick={triggerCache}
             disabled={loading}
           >
-            {loading ? <><span className="spinner" />Fetching…</> : "Fetch & view offer"}
+            {loading ? <><span className="spinner" />Fetching…</> : "Fetch cached copy"}
           </button>
         )}
 

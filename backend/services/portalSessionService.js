@@ -15,25 +15,50 @@ const { chromium } = require("playwright");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
+const { isUrlOnDomain } = require("./safePath");
 
 // ── Encryption helpers ─────────────────────────────────────────────────────
 const SESSIONS_DIR = path.join(__dirname, "../.sessions");
-const ENC_KEY = process.env.SESSION_ENC_KEY || crypto.randomBytes(32).toString("hex");
+const KEY_FILE = path.join(SESSIONS_DIR, ".key");
+
+// The key must survive restarts, otherwise every stored session becomes
+// undecryptable. Prefer SESSION_ENC_KEY; otherwise generate one once and keep it
+// next to the sessions (same trust boundary as the cookies themselves).
+function loadOrCreateKey() {
+  const fromEnv = process.env.SESSION_ENC_KEY;
+  if (fromEnv) {
+    if (!/^[0-9a-f]{64}$/i.test(fromEnv)) {
+      throw new Error("SESSION_ENC_KEY must be 64 hex characters (32 bytes)");
+    }
+    return Buffer.from(fromEnv, "hex");
+  }
+  if (!fs.existsSync(SESSIONS_DIR)) fs.mkdirSync(SESSIONS_DIR, { recursive: true });
+  if (fs.existsSync(KEY_FILE)) {
+    const stored = fs.readFileSync(KEY_FILE, "utf8").trim();
+    if (/^[0-9a-f]{64}$/i.test(stored)) return Buffer.from(stored, "hex");
+  }
+  const key = crypto.randomBytes(32);
+  fs.writeFileSync(KEY_FILE, key.toString("hex"), { encoding: "utf8", mode: 0o600 });
+  return key;
+}
+
+const ENC_KEY = loadOrCreateKey();
 
 function encrypt(text) {
   const iv = crypto.randomBytes(16);
-  const cipher = crypto.createCipheriv("aes-256-cbc", Buffer.from(ENC_KEY, "hex").slice(0, 32), iv);
+  const cipher = crypto.createCipheriv("aes-256-cbc", ENC_KEY, iv);
   return iv.toString("hex") + ":" + cipher.update(text, "utf8", "hex") + cipher.final("hex");
 }
 
 function decrypt(data) {
   const [ivHex, enc] = data.split(":");
   const iv = Buffer.from(ivHex, "hex");
-  const decipher = crypto.createDecipheriv("aes-256-cbc", Buffer.from(ENC_KEY, "hex").slice(0, 32), iv);
+  const decipher = crypto.createDecipheriv("aes-256-cbc", ENC_KEY, iv);
   return decipher.update(enc, "hex", "utf8") + decipher.final("utf8");
 }
 
 function sessionPath(portal) {
+  if (!PORTAL_CONFIGS[portal]) throw new Error(`Unsupported portal: ${portal}`);
   if (!fs.existsSync(SESSIONS_DIR)) fs.mkdirSync(SESSIONS_DIR, { recursive: true });
   return path.join(SESSIONS_DIR, `${portal}.session`);
 }
@@ -49,6 +74,10 @@ function loadCookies(portal) {
   try {
     return JSON.parse(decrypt(fs.readFileSync(p, "utf8")));
   } catch {
+    // Unreadable (e.g. encrypted with a key that no longer exists) — drop it so
+    // the UI stops reporting a "connected" session that sends no cookies.
+    console.warn(`[portalSession] Could not decrypt ${portal} session — clearing it`);
+    clearSession(portal);
     return null;
   }
 }
@@ -59,7 +88,28 @@ function clearSession(portal) {
 }
 
 function hasSession(portal) {
-  return fs.existsSync(sessionPath(portal));
+  return loadCookies(portal) != null;
+}
+
+// Cookie-based sessions are considered expired after this many days. The actual
+// portal session may invalidate sooner; this is the local "definitely needs re-login"
+// horizon used to drive the UI badge.
+const SESSION_MAX_AGE_DAYS = 30;
+
+function sessionAgeMs(portal) {
+  const p = sessionPath(portal);
+  if (!fs.existsSync(p)) return null;
+  try {
+    return Date.now() - fs.statSync(p).mtimeMs;
+  } catch {
+    return null;
+  }
+}
+
+function isSessionExpired(portal) {
+  const ageMs = sessionAgeMs(portal);
+  if (ageMs == null) return false;
+  return ageMs > SESSION_MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
 }
 
 // ── Portal login strategies ────────────────────────────────────────────────
@@ -245,6 +295,14 @@ async function fetchJobAuthenticated(portal, jobUrl, headless = true) {
   const config = PORTAL_CONFIGS[portal];
   if (!config) throw new Error(`Unsupported portal: ${portal}`);
 
+  // Only fetch pages on the portal's own domain — never file://, intranet hosts
+  // or third-party sites with the user's authenticated cookies attached.
+  if (!isUrlOnDomain(jobUrl, new URL(config.homeUrl).hostname)) {
+    const err = new Error(`jobUrl must be an http(s) link on ${new URL(config.homeUrl).hostname}`);
+    err.status = 400;
+    throw err;
+  }
+
   if (!hasSession(portal)) {
     throw new Error(`No active session for ${config.name}. Please log in first.`);
   }
@@ -270,11 +328,19 @@ async function fetchJobAuthenticated(portal, jobUrl, headless = true) {
  * Get the auth status for all supported portals.
  */
 function getPortalStatuses() {
-  return Object.entries(PORTAL_CONFIGS).map(([id, cfg]) => ({
-    id,
-    name: cfg.name,
-    connected: hasSession(id),
-  }));
+  return Object.entries(PORTAL_CONFIGS).map(([id, cfg]) => {
+    const connected = hasSession(id);
+    const ageMs     = connected ? sessionAgeMs(id) : null;
+    const expired   = connected ? isSessionExpired(id) : false;
+    return {
+      id,
+      name: cfg.name,
+      connected,
+      expired,
+      sessionAgeDays: ageMs != null ? Math.round(ageMs / (24 * 60 * 60 * 1000)) : null,
+      maxAgeDays: SESSION_MAX_AGE_DAYS,
+    };
+  });
 }
 
 /**

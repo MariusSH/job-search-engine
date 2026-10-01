@@ -16,11 +16,40 @@ const STEPS = [
   { id: "apply",       label: "Apply" },
 ];
 
-const APPLICATIONS_KEY = "jobai.applications.v1";
+// v2 schema: applications are namespaced by user (CV identity) so testing with
+// different CVs in the same browser doesn't leak history between profiles.
+// Shape: { [userId]: { [jobId]: { status, appliedAt, jobSnapshot } } }
+const APPLICATIONS_KEY = "jobai.applications.v2";
 
-function loadApplications() {
+function loadAllApplications() {
   try {
     const raw = localStorage.getItem(APPLICATIONS_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+// Derive a stable per-CV identifier. Prefer the uploaded fileId; fall back to
+// a hash of name+email so the same person uploading twice still shares history.
+function cvIdentity(cvData) {
+  if (!cvData) return null;
+  if (cvData._fileId) return cvData._fileId;
+  const key = `${cvData.name || ""}|${cvData.email || ""}`.trim();
+  if (!key || key === "|") return null;
+  // Simple deterministic hash (DJB2) — collision-safe enough for localStorage scoping
+  let h = 5381;
+  for (let i = 0; i < key.length; i++) h = ((h << 5) + h + key.charCodeAt(i)) | 0;
+  return `cv_${Math.abs(h).toString(36)}`;
+}
+
+// "Seen" job IDs are stored per user so we can mark newly appearing results as NEW
+// on subsequent searches. This gives a return-visit hook without needing a server-side
+// cron: the diff between "this search" and "seen set" is the value.
+const SEEN_KEY = "jobai.seenJobs.v1";
+function loadSeenAll() {
+  try {
+    const raw = localStorage.getItem(SEEN_KEY);
     return raw ? JSON.parse(raw) : {};
   } catch {
     return {};
@@ -36,22 +65,78 @@ export default function App() {
   const [preferences, setPreferences] = useState(null);
   const [selectedJobs,       setSelectedJobs]       = useState([]);
   const [generatedMaterials, setGeneratedMaterials] = useState({});
-  // applications: { [jobId]: { status, appliedAt, jobSnapshot } } — persisted to localStorage
-  const [applications, setApplications] = useState(loadApplications);
+  // allApps: { [userId]: { [jobId]: { status, appliedAt, jobSnapshot } } }
+  const [allApps, setAllApps] = useState(loadAllApplications);
 
   useEffect(() => {
-    try { localStorage.setItem(APPLICATIONS_KEY, JSON.stringify(applications)); } catch {}
-  }, [applications]);
+    try { localStorage.setItem(APPLICATIONS_KEY, JSON.stringify(allApps)); } catch {}
+  }, [allApps]);
+
+  const userId       = cvIdentity(cvData);
+  const applications = userId ? (allApps[userId] || {}) : {};
 
   const recordApplication = (job, status) => {
-    setApplications((prev) => ({
-      ...prev,
-      [job.id]: {
-        status,
-        appliedAt: status === "submitted" ? Date.now() : prev[job.id]?.appliedAt,
-        jobSnapshot: { id: job.id, title: job.title, company: job.company, source: job.source, url: job.url, applyUrl: job.applyUrl },
-      },
-    }));
+    if (!userId) return;
+    setAllApps((prev) => {
+      const userApps = prev[userId] || {};
+      return {
+        ...prev,
+        [userId]: {
+          ...userApps,
+          [job.id]: {
+            ...(userApps[job.id] || {}),
+            status,
+            appliedAt: status === "submitted" ? Date.now() : userApps[job.id]?.appliedAt,
+            jobSnapshot: { id: job.id, title: job.title, company: job.company, source: job.source, url: job.url, applyUrl: job.applyUrl },
+          },
+        },
+      };
+    });
+  };
+
+  // Record a post-submission outcome (interview / offer / rejected / ghosted / no_response).
+  // Each outcome is timestamped so we can later compute time-to-interview etc. for the eval notebook.
+  const recordOutcome = (jobId, outcome) => {
+    if (!userId) return;
+    setAllApps((prev) => {
+      const userApps = prev[userId] || {};
+      const existing = userApps[jobId] || {};
+      const outcomes = { ...(existing.outcomes || {}), [outcome]: Date.now() };
+      return {
+        ...prev,
+        [userId]: {
+          ...userApps,
+          [jobId]: { ...existing, outcome, outcomes },
+        },
+      };
+    });
+  };
+
+  // "Seen" job IDs per user. When Results renders, it compares fetched job IDs
+  // against this set — anything not in it gets a NEW badge. Commit-on-visit:
+  // once you've viewed the results screen, subsequent visits treat everything
+  // then-shown as seen.
+  const [seenAll, setSeenAll] = useState(loadSeenAll);
+  useEffect(() => {
+    try { localStorage.setItem(SEEN_KEY, JSON.stringify(seenAll)); } catch {}
+  }, [seenAll]);
+  const seenJobIds = userId ? (seenAll[userId] || []) : [];
+  const commitSeen = (jobIds) => {
+    if (!userId || !Array.isArray(jobIds) || jobIds.length === 0) return;
+    setSeenAll((prev) => {
+      const merged = new Set([...(prev[userId] || []), ...jobIds]);
+      return { ...prev, [userId]: Array.from(merged).slice(-500) }; // cap to 500 IDs to keep localStorage lean
+    });
+  };
+
+  const clearApplicationHistory = () => {
+    if (!userId) return;
+    if (!window.confirm("Clear all application history for this CV?")) return;
+    setAllApps((prev) => {
+      const next = { ...prev };
+      delete next[userId];
+      return next;
+    });
   };
 
   const handleCVUploaded = ({ parsedCV, rawText, rawHtml, fileId, parsePromise: incomingPromise }) => {
@@ -121,6 +206,8 @@ export default function App() {
             parsePromise={parsePromise}
             preferences={preferences}
             applications={applications}
+            seenJobIds={seenJobIds}
+            onCommitSeen={commitSeen}
             onJobsSelected={handleProceedToApply}
             onBack={() => setCurrentStep("preferences")}
           />
@@ -132,6 +219,8 @@ export default function App() {
             cvData={cvData}
             applications={applications}
             onRecordApplication={recordApplication}
+            onRecordOutcome={recordOutcome}
+            onClearHistory={clearApplicationHistory}
             onBack={() => setCurrentStep("results")}
           />
         )}

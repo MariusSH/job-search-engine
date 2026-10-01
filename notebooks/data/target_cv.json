@@ -1,0 +1,38 @@
+{
+  "name": "Maria Rodriguez",
+  "headline": "Data Scientist — production ML, NLP, experimentation",
+  "summary": "Data scientist with 4+ years of experience building production ML systems across fintech and e-commerce. Strong in Python, PyTorch, SQL, and A/B testing. Recent focus on NLP and LLM-based pipelines. Comfortable owning a model from data collection through deployment and monitoring.",
+  "skills": [
+    "Python", "PyTorch", "TensorFlow", "scikit-learn", "Pandas", "NumPy",
+    "SQL", "BigQuery", "Spark",
+    "NLP", "Transformers", "LLMs", "Embeddings", "RAG",
+    "A/B testing", "Causal inference", "Experimentation",
+    "MLOps", "Docker", "Airflow", "MLflow",
+    "Statistical modeling", "Feature engineering"
+  ],
+  "experience": [
+    {
+      "title": "Senior Data Scientist",
+      "company": "FinTechCo",
+      "duration": "2024 — Present",
+      "description": "Led the credit risk modeling team (3 DS, 1 MLE). Designed and shipped a gradient-boosted credit risk model that lifted AUC from 0.78 to 0.86 in production, reducing default losses by ~8% over six months. Set up MLflow tracking and a weekly model-drift dashboard."
+    },
+    {
+      "title": "Data Scientist",
+      "company": "RetailCo",
+      "duration": "2022 — 2024",
+      "description": "Built an embedding-based recommendation system serving 10M+ users; A/B test showed +15% click-through, +6% revenue per session. Owned the offline eval pipeline (NDCG, MRR, coverage)."
+    },
+    {
+      "title": "ML Engineer",
+      "company": "ResearchLab",
+      "duration": "2021 — 2022",
+      "description": "Fine-tuned BERT-based models for multilingual sentiment analysis. Published a workshop paper at EMNLP."
+    }
+  ],
+  "education": [
+    {"degree": "MSc Statistics", "institution": "ETH Zurich", "year": "2021"},
+    {"degree": "BSc Mathematics", "institution": "UPMC Sorbonne", "year": "2019"}
+  ],
+  "languages": ["English (fluent)", "French (native)", "Spanish (conversational)"]
+}

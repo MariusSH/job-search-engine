@@ -1,4 +1,5 @@
 const { chromium } = require("playwright");
+const { isSafeHttpUrl } = require("./safePath");
 
 /**
  * Attempt to auto-fill a job application on an external portal.
@@ -23,6 +24,11 @@ async function autoFillApplication(job, cvData, coverLetter, options = {}) {
       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
   });
   const page = await context.newPage();
+
+  // Block any request (incl. redirects) to localhost / the LAN / non-http schemes.
+  await page.route("**/*", (route) =>
+    isSafeHttpUrl(route.request().url()) ? route.continue() : route.abort()
+  );
 
   const result = {
     success: false,

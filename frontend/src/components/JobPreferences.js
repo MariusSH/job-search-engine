@@ -14,9 +14,13 @@ export default function JobPreferences({ cvData, parsing, parsePromise, onSubmit
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
   const [jobTitles, setJobTitles] = useState([]);
 
-  // Search region & portal state
+  // Search region & portal state.
+  // selectedCountries is now derived from the location field:
+  //   - empty location → all countries (search everywhere)
+  //   - specific location → only countries matching that location + "global"
+  // The country chips remain interactive so the user can refine the auto-detection.
   const [portalData, setPortalData] = useState({ global: [], switzerland: [], countries: [] });
-  const [selectedCountries, setSelectedCountries] = useState(["global", "europe"]);
+  const [selectedCountries, setSelectedCountries] = useState([]);
   const [removedPortals, setRemovedPortals] = useState([]); // portals user explicitly turned off
   const [addedPortals, setAddedPortals] = useState([]); // extra portals user explicitly turned on
   const [showAllPortals, setShowAllPortals] = useState(false);
@@ -26,6 +30,47 @@ export default function JobPreferences({ cvData, parsing, parsePromise, onSubmit
       setPortalData(data);
     }).catch(() => {});
   }, []);
+
+  // Sync selectedCountries with the location field as the user types.
+  //   - empty location AND empty cv.location → all countries (search everywhere)
+  //   - location specified → countries matching that location + "global" (so cross-country
+  //     portals like Remotive/Greenhouse still fire)
+  // The user can still uncheck individual chips/portals after this auto-sync runs.
+  const LOCATION_TO_COUNTRY = [
+    [/switzerland|schweiz|suisse|svizzera|z[üu]rich|geneva|gen[èe]ve|lausanne|bern|basel|lugano|luzern|lucerne|vaud|fribourg|neuch[âa]tel|ticino|romandie/i, "switzerland"],
+    [/france|paris|lyon|marseille|toulouse|nantes|bordeaux|lille|strasbourg|nice/i,                       "france"],
+    [/germany|deutschland|berlin|munich|münchen|hamburg|frankfurt|cologne|köln|stuttgart/i,                "germany"],
+    [/united kingdom|england|london|manchester|edinburgh|glasgow|bristol|cambridge|oxford|\buk\b/i,        "uk"],
+    [/united states|new york|nyc|san francisco|seattle|boston|chicago|austin|denver|\busa\b|\bus\b/i,      "usa"],
+    [/netherlands|amsterdam|rotterdam|utrecht|the hague|eindhoven/i,                                       "netherlands"],
+    [/canada|toronto|vancouver|montreal|ottawa|calgary/i,                                                  "canada"],
+    [/spain|madrid|barcelona|valencia|seville|sevilla/i,                                                   "spain"],
+    [/italy|rome|milan|turin|naples|florence|bologna/i,                                                    "italy"],
+  ];
+  useEffect(() => {
+    if (!portalData.countries?.length) return;
+    const inputs = [...locations, cvData?.location || ""].filter(Boolean);
+
+    if (inputs.length === 0) {
+      // Empty location → search all portals from all countries we have access to.
+      setSelectedCountries(portalData.countries.map((c) => c.id));
+      // Reset any manual overrides — user hasn't expressed a preference yet.
+      setRemovedPortals([]);
+      setAddedPortals([]);
+      return;
+    }
+
+    // Location specified → narrow to detected countries + always-include "global".
+    const detected = new Set(["global"]);
+    for (const loc of inputs) {
+      for (const [pattern, country] of LOCATION_TO_COUNTRY) {
+        if (pattern.test(loc)) detected.add(country);
+      }
+    }
+    setSelectedCountries(Array.from(detected));
+    setRemovedPortals([]);
+    setAddedPortals([]);
+  }, [locations, cvData?.location, portalData.countries]);
 
   // Prefetch suggestions in the background once CV is ready, so clicking the
   // Suggest button feels instant. Only runs once per session, and only if the
@@ -306,6 +351,11 @@ export default function JobPreferences({ cvData, parsing, parsePromise, onSubmit
       {/* Search regions & portals */}
       <div className="form-group">
         <label className="label">Where to search</label>
+        <p className="text-sm text-muted" style={{ marginTop: -4, marginBottom: 10 }}>
+          {locations.length === 0 && !cvData?.location
+            ? "Searching all portals worldwide — add a location above to narrow down."
+            : `Auto-narrowed to portals matching your location${locations.length || cvData?.location ? "" : ""}. Tick chips to add countries, untick portals to refine.`}
+        </p>
 
         {/* Region chips */}
         <div className="flex wrap gap-2" style={{ marginBottom: 12 }}>
@@ -329,59 +379,67 @@ export default function JobPreferences({ cvData, parsing, parsePromise, onSubmit
           })}
         </div>
 
-        {/* Portals grouped by country */}
-        {selectedCountries.length > 0 && (
-          <div style={{ background: "var(--bg-elevated)", border: "1px solid var(--border)", borderRadius: "var(--radius)", padding: 12, display: "flex", flexDirection: "column", gap: 12 }}>
-            {selectedCountries.map((countryId) => {
-              const countryMeta = (portalData.countries || []).find((c) => c.id === countryId);
-              if (!countryMeta) return null;
+        {/* Portals grouped by country.
+            All country sections are always visible — country chips above are a
+            "select all portals in this country" shortcut, not a visibility filter.
+            That way you can pick a single portal (e.g. jobs.ch) without having to
+            select its country chip first. */}
+        <div style={{ background: "var(--bg-elevated)", border: "1px solid var(--border)", borderRadius: "var(--radius)", padding: 12, display: "flex", flexDirection: "column", gap: 12 }}>
+          {(portalData.countries || []).map((countryMeta) => {
+            const countryId = countryMeta.id;
 
-              const countryGlobalPortals = allGlobal.filter((p) => {
-                const pc = p.countries || (p.country ? [p.country] : []);
-                return pc.includes(countryId);
-              });
-              const countrySwissPortals = countryId === "switzerland" ? allSwiss : [];
-              const allForCountry = [...countryGlobalPortals, ...countrySwissPortals];
-              if (allForCountry.length === 0) return null;
+            const countryGlobalPortals = allGlobal.filter((p) => {
+              const pc = p.countries || (p.country ? [p.country] : []);
+              return pc.includes(countryId);
+            });
+            const countrySwissPortals = countryId === "switzerland" ? allSwiss : [];
+            const allForCountry = [...countryGlobalPortals, ...countrySwissPortals];
+            if (allForCountry.length === 0) return null;
 
-              const portalBtn = (p) => {
-                const isOn = isPortalActive(p.id);
-                return (
-                  <label key={p.id}
-                    style={{
-                      display: "inline-flex", alignItems: "center", gap: 6,
-                      padding: "5px 10px", borderRadius: 6, fontSize: 12,
-                      cursor: "pointer", userSelect: "none",
-                    }}
-                    title={p.note || p.name}>
-                    <input type="checkbox" checked={isOn}
-                      onChange={() => togglePortal(p.id)}
-                      style={{ accentColor: "var(--accent)", width: 14, height: 14, cursor: "pointer" }} />
-                    <span style={{ color: isOn ? "var(--text-primary)" : "var(--text-muted)" }}>
-                      {p.name}
-                    </span>
-                  </label>
-                );
-              };
+            const isCountrySelected = selectedCountries.includes(countryId);
 
+            const portalBtn = (p) => {
+              const isOn = isPortalActive(p.id);
               return (
-                <div key={countryId} style={{ paddingBottom: 10, borderBottom: "1px solid var(--border)" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
-                    <span style={{ fontSize: 15 }}>{countryMeta.flag}</span>
-                    <span style={{ fontSize: 12, fontWeight: 600, color: "var(--text-primary)" }}>{countryMeta.label}</span>
-                  </div>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 12px" }}>
-                    {countryGlobalPortals.map(portalBtn)}
-                    {countrySwissPortals.map(portalBtn)}
-                  </div>
-                </div>
+                <label key={p.id}
+                  style={{
+                    display: "inline-flex", alignItems: "center", gap: 6,
+                    padding: "5px 10px", borderRadius: 6, fontSize: 12,
+                    cursor: "pointer", userSelect: "none",
+                  }}
+                  title={p.note || p.name}>
+                  <input type="checkbox" checked={isOn}
+                    onChange={() => togglePortal(p.id)}
+                    style={{ accentColor: "var(--accent)", width: 14, height: 14, cursor: "pointer" }} />
+                  <span style={{ color: isOn ? "var(--text-primary)" : "var(--text-muted)" }}>
+                    {p.name}
+                  </span>
+                </label>
               );
-            })}
-            <div style={{ fontSize: 11, color: "var(--text-muted)", borderTop: "1px solid var(--border)", paddingTop: 8 }}>
-              {totalActive} job site{totalActive !== 1 ? "s" : ""} selected
-            </div>
+            };
+
+            return (
+              <div key={countryId} style={{ paddingBottom: 10, borderBottom: "1px solid var(--border)", opacity: isCountrySelected ? 1 : 0.65 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
+                  <span style={{ fontSize: 15 }}>{countryMeta.flag}</span>
+                  <span style={{ fontSize: 12, fontWeight: 600, color: "var(--text-primary)" }}>{countryMeta.label}</span>
+                  {!isCountrySelected && (
+                    <span style={{ fontSize: 10, color: "var(--text-muted)", fontStyle: "italic" }}>
+                      — tick portals individually, or click the chip above to enable all
+                    </span>
+                  )}
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 12px" }}>
+                  {countryGlobalPortals.map(portalBtn)}
+                  {countrySwissPortals.map(portalBtn)}
+                </div>
+              </div>
+            );
+          })}
+          <div style={{ fontSize: 11, color: "var(--text-muted)", borderTop: "1px solid var(--border)", paddingTop: 8 }}>
+            {totalActive} job site{totalActive !== 1 ? "s" : ""} selected
           </div>
-        )}
+        </div>
       </div>
 
       <div className="flex gap-3">

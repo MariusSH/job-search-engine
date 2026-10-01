@@ -10,7 +10,7 @@ An end-to-end AI-powered job search and application platform. Upload your CV, de
 |---|---|
 | 📄 CV Upload & Parsing | PDF, DOCX, TXT — DeepSeek extracts structured profile data |
 | 🎯 Job Suggestions | AI suggests additional roles based on your profile |
-| 🔍 Job Search | Multi-portal search (Adzuna, Remotive, Arbeitnow, France Travail, Swiss portals) + direct ATS integration (Greenhouse boards for 32 top tech companies) |
+| 🔍 Job Search | Multi-portal search (Adzuna, Remotive, Arbeitnow, France Travail, Swiss portals) + direct ATS integration (Greenhouse boards for 36 top tech companies — list verified live) |
 | 📊 Fit Scoring | Each job scored 0–100 against your skills & experience |
 | ✍️ Cover Letter | Personalized cover letters generated per job |
 | 📋 CV Adaptation | CV reordered/reworded to match each role; **changes highlighted in yellow** in DOCX |
@@ -24,7 +24,7 @@ An end-to-end AI-powered job search and application platform. Upload your CV, de
 - **Backend**: Node.js + Express
 - **Frontend**: React 18
 - **AI**: DeepSeek API (OpenAI-compatible) — `deepseek-v4-pro`
-- **Job Search**: Adzuna, Remotive, Arbeitnow, France Travail, Welcome to the Jungle, Greenhouse public boards (Anthropic, OpenAI, Stripe, Airbnb, Notion, Hugging Face, Cohere, Mistral AI, Scale AI, and 23 more), jobs.ch / jobup.ch / JobScout24 / Job-Room / SwissDevJobs / ICTjobs — all via official APIs. LinkedIn and Indeed intentionally excluded ([see below](#design-decision-excluded-portals)).
+- **Job Search**: Adzuna, Remotive, Arbeitnow, France Travail, Greenhouse public boards (Anthropic, Stripe, Databricks, Scale AI, DeepMind, Airbnb, Coinbase, Figma, Datadog, Cloudflare, and 26 more), jobs.ch / jobup.ch / JobScout24 / Job-Room / SwissDevJobs / ICTjobs — all via official APIs. LinkedIn and Indeed intentionally excluded ([see below](#design-decision-excluded-portals)).
 - **Auto-Apply**: Playwright (Chromium)
 - **Document Generation**: docx library (DOCX output)
 - **CV Parsing**: pdf-parse + mammoth
@@ -95,6 +95,8 @@ BROWSER_HEADLESS=false   # Keep false to see auto-fill in action
 > If `DEEPSEEK_API_KEY` is empty, the backend runs in **mock mode** with sample data — useful for local UI work without API costs.
 
 ### 3. Install Playwright Browser
+
+Chromium is auto-installed via the `postinstall` hook when you run `npm run install:all`. If you ever need to reinstall manually:
 
 ```bash
 cd backend
@@ -186,11 +188,13 @@ their own user agreements with these services, and would expose the project to
 - For job search: integrations only with portals exposing official APIs or
   explicitly permitting public access — Adzuna, Remotive, Arbeitnow, France Travail
   (OAuth), Welcome to the Jungle, and the public Swiss portal endpoints.
-- **Direct ATS integration via the Greenhouse Job Board API** — covers 32 top
-  tech companies including Anthropic, OpenAI, Hugging Face, Cohere, Mistral AI,
-  Scale AI, Stripe, Airbnb, Notion, Figma, Vercel, Databricks, and more. For
-  AI/DS roles specifically, this typically provides *higher-quality* leads than
-  LinkedIn aggregation would, since these companies post to their ATS first.
+- **Direct ATS integration via the Greenhouse Job Board API** — covers 36 top
+  tech companies including Anthropic, Scale AI, DeepMind, Databricks, Stripe,
+  Airbnb, Coinbase, Figma, Vercel, Datadog, Cloudflare, MongoDB, GitLab, and
+  more (full list in `backend/data/greenhouseCompanies.js`; all tokens
+  verified live). For AI/DS roles specifically, this typically provides
+  *higher-quality* leads than LinkedIn aggregation would, since these companies
+  post to their ATS first.
 - For auto-apply: integrations only with ATS systems that publish their form
   schemas and are commonly used by companies for candidate-initiated apply flows
   (Greenhouse, Lever, Workday) plus a generic HTML form filler.
@@ -238,6 +242,10 @@ not grant any other rights. Pull requests are not accepted at this time.
 For licensing inquiries, please open a GitHub issue on this repository.
 
 ---
+
+## Evaluation Notebook
+
+[`notebooks/evaluation.ipynb`](./notebooks/evaluation.ipynb) — quantitative comparison of three job-CV fit ranking methods (LLM, sentence-transformer embeddings, TF–IDF) on a hand-labeled dataset of 15 jobs. Reports Precision@5, NDCG@10, MRR, and ROC–AUC, with an honest discussion of failure modes (partial fits, underleveling) and a v2 roadmap (two-stage retrieval, level filter, recruiter cross-labeling). See [`notebooks/README.md`](./notebooks/README.md) for how to run it.
 
 ## Standalone Demo
 

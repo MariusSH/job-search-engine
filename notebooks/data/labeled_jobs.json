@@ -1,0 +1,142 @@
+{
+  "description": "Hand-labeled CV-job fit dataset for evaluating JobAI's ranking. label=1 means a recruiter would likely shortlist this candidate for the role; label=0 means clear mismatch.",
+  "annotator": "MariusSH",
+  "annotation_date": "2026-06-15",
+  "jobs": [
+    {
+      "id": "j01",
+      "title": "Senior Machine Learning Engineer",
+      "company": "Anthropic",
+      "description": "Build production LLM systems. Strong Python, experience with transformer architectures, evaluation methodology, and shipping ML to production. 4+ years experience.",
+      "skills": ["Python", "PyTorch", "LLMs", "MLOps", "Evaluation"],
+      "label": 1,
+      "notes": "Direct match: senior IC, LLM/transformer focus, prod ML experience required."
+    },
+    {
+      "id": "j02",
+      "title": "Applied Scientist, Search & Ranking",
+      "company": "Stripe",
+      "description": "Improve search and ranking models for our merchant directory. Strong applied ML, embeddings, A/B testing experience. SQL and Python required.",
+      "skills": ["Python", "Embeddings", "A/B testing", "SQL", "Ranking"],
+      "label": 1,
+      "notes": "Strong overlap: embeddings + A/B testing experience directly applies."
+    },
+    {
+      "id": "j03",
+      "title": "Data Scientist, Risk",
+      "company": "Coinbase",
+      "description": "Build risk models for fraud and compliance. Gradient boosting, feature engineering, model monitoring. SQL and Python.",
+      "skills": ["Python", "Gradient boosting", "Risk modeling", "SQL"],
+      "label": 1,
+      "notes": "Direct match: she has credit risk experience at FinTechCo."
+    },
+    {
+      "id": "j04",
+      "title": "Machine Learning Engineer, NLP",
+      "company": "Hugging Face",
+      "description": "Work on transformer-based NLP models. Fine-tuning, inference optimization, evaluation. Strong Python + PyTorch.",
+      "skills": ["Python", "PyTorch", "NLP", "Transformers", "Fine-tuning"],
+      "label": 1,
+      "notes": "Direct match: BERT fine-tuning experience, publication, NLP focus."
+    },
+    {
+      "id": "j05",
+      "title": "Senior Data Scientist, Experimentation Platform",
+      "company": "Airbnb",
+      "description": "Lead experimentation methodology for product teams. Causal inference, A/B test design, statistical rigor. Python, SQL.",
+      "skills": ["A/B testing", "Causal inference", "Python", "SQL", "Statistics"],
+      "label": 1,
+      "notes": "Strong fit: statistics MSc + A/B testing + experimentation listed in skills."
+    },
+    {
+      "id": "j06",
+      "title": "Applied AI Engineer",
+      "company": "Vercel",
+      "description": "Integrate LLMs into developer products. Prompt engineering, RAG, evaluation. Full-stack comfort a plus.",
+      "skills": ["LLMs", "RAG", "Python", "Prompt engineering", "Evaluation"],
+      "label": 1,
+      "notes": "Direct match: RAG + LLM evaluation listed; plus full-stack ability from JobAI project."
+    },
+    {
+      "id": "j07",
+      "title": "Frontend Engineer, Design Systems",
+      "company": "Figma",
+      "description": "Build and maintain component libraries in TypeScript and React. Strong CSS, accessibility, design fluency.",
+      "skills": ["TypeScript", "React", "CSS", "Accessibility"],
+      "label": 0,
+      "notes": "Mismatch: no DS/ML; pure frontend role. CV has zero TS/CSS depth."
+    },
+    {
+      "id": "j08",
+      "title": "Senior iOS Engineer",
+      "company": "Discord",
+      "description": "Build iOS features in Swift. 5+ years native iOS, performance optimization, Apple ecosystem expertise.",
+      "skills": ["Swift", "iOS", "Objective-C", "Xcode"],
+      "label": 0,
+      "notes": "Mismatch: no iOS / Swift in profile."
+    },
+    {
+      "id": "j09",
+      "title": "Site Reliability Engineer",
+      "company": "Cloudflare",
+      "description": "Operate and scale production infrastructure. Strong Linux, Kubernetes, Terraform, on-call rotation.",
+      "skills": ["Linux", "Kubernetes", "Terraform", "Go"],
+      "label": 0,
+      "notes": "Mismatch: ops/infra role, no ML; CV doesn't list k8s/Go."
+    },
+    {
+      "id": "j10",
+      "title": "Embedded Systems Engineer",
+      "company": "Anduril",
+      "description": "Write firmware in C/C++ for defense hardware. RTOS, low-level drivers, bare-metal.",
+      "skills": ["C", "C++", "RTOS", "Embedded"],
+      "label": 0,
+      "notes": "Mismatch: hardware/firmware; entirely different domain."
+    },
+    {
+      "id": "j11",
+      "title": "Product Marketing Manager",
+      "company": "Notion",
+      "description": "Own go-to-market strategy for new product launches. Storytelling, positioning, customer research.",
+      "skills": ["Marketing", "Positioning", "Communication", "Strategy"],
+      "label": 0,
+      "notes": "Mismatch: marketing role, not technical."
+    },
+    {
+      "id": "j12",
+      "title": "Engineering Manager, Data Platform",
+      "company": "Databricks",
+      "description": "Lead a team of 8 engineers building Spark-based data infrastructure. 3+ years management experience required.",
+      "skills": ["Management", "Spark", "Data infrastructure", "Leadership"],
+      "label": 0,
+      "notes": "Mismatch: people-management role; she has team-lead exp but not formal EM track."
+    },
+    {
+      "id": "j13",
+      "title": "Research Scientist, Recommender Systems",
+      "company": "Spotify",
+      "description": "Research and ship next-gen recommender models. PhD or equivalent research output. Strong publication record.",
+      "skills": ["Recommender systems", "Research", "Embeddings", "Python"],
+      "label": 1,
+      "notes": "Partial fit: she has recsys + workshop pub; lacks PhD but has strong applied experience."
+    },
+    {
+      "id": "j14",
+      "title": "Data Analyst, Growth",
+      "company": "Calendly",
+      "description": "Run analyses on user growth funnels. SQL, dashboarding (Looker), light Python. Bachelors+.",
+      "skills": ["SQL", "Looker", "Analytics", "Python"],
+      "label": 0,
+      "notes": "Underleveled: analyst role too junior for senior DS profile; skill overlap but career step down."
+    },
+    {
+      "id": "j15",
+      "title": "Senior MLOps Engineer",
+      "company": "Scale AI",
+      "description": "Build training and serving infrastructure for large models. Kubernetes, distributed training, Python.",
+      "skills": ["MLOps", "Kubernetes", "Python", "Distributed systems"],
+      "label": 1,
+      "notes": "Partial fit: MLflow + Airflow experience overlaps; k8s gap but learnable. Recruiter would likely talk."
+    }
+  ]
+}

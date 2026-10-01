@@ -8,53 +8,71 @@
  * company career sites — no authentication, no scraping. Every company listed
  * here has chosen to expose their jobs publicly through Greenhouse.
  *
+ * All tokens below were verified live (HTTP 200) on 2026-06-12. Tokens that
+ * stop working (companies migrating off Greenhouse to Lever, Ashby, etc.) are
+ * silently skipped at search time — but you should periodically re-verify and
+ * prune so the company count in the README stays honest.
+ *
  * To add a company:
  *   1. Visit their careers page; if the URL contains "boards.greenhouse.io/<token>"
  *      or the page embeds a Greenhouse iframe, copy the token.
- *   2. Verify with: curl https://boards-api.greenhouse.io/v1/boards/<token>/jobs
+ *   2. Verify with: curl -I https://boards-api.greenhouse.io/v1/boards/<token>/jobs
  *   3. Add an entry below.
- *
- * Tokens that 404 are silently skipped at search time — feel free to add
- * speculative entries; broken ones won't break the search.
  */
 
 const GREENHOUSE_COMPANIES = [
-  // ── AI labs ────────────────────────────────────────────────────────────────
+  // ── AI labs / AI infra ─────────────────────────────────────────────────────
   { token: "anthropic",        name: "Anthropic",        sector: "ai-labs"     },
-  { token: "openai",           name: "OpenAI",           sector: "ai-labs"     },
-  { token: "huggingface",      name: "Hugging Face",     sector: "ai-labs"     },
-  { token: "cohere",           name: "Cohere",           sector: "ai-labs"     },
-  { token: "mistralai",        name: "Mistral AI",       sector: "ai-labs"     },
   { token: "scaleai",          name: "Scale AI",         sector: "ai-labs"     },
-  { token: "pinecone",         name: "Pinecone",         sector: "ai-infra"    },
-  { token: "weightsandbiases", name: "Weights & Biases", sector: "ai-infra"    },
+  { token: "deepmind",         name: "DeepMind",         sector: "ai-labs"     },
   { token: "databricks",       name: "Databricks",       sector: "ai-infra"    },
-  { token: "characterai",      name: "Character.AI",     sector: "ai-labs"     },
-  { token: "perplexity",       name: "Perplexity",       sector: "ai-labs"     },
-  { token: "elevenlabs",       name: "ElevenLabs",       sector: "ai-labs"     },
-  { token: "runway",           name: "Runway",           sector: "ai-creative" },
+  { token: "fivetran",         name: "Fivetran",         sector: "data"        },
 
-  // ── Big tech / FAANG-adjacent ──────────────────────────────────────────────
+  // ── Fintech ────────────────────────────────────────────────────────────────
   { token: "stripe",           name: "Stripe",           sector: "fintech"     },
-  { token: "airbnb",           name: "Airbnb",           sector: "consumer"    },
-  { token: "shopify",          name: "Shopify",          sector: "ecommerce"   },
   { token: "coinbase",         name: "Coinbase",         sector: "fintech"     },
-  { token: "gitlab",           name: "GitLab",           sector: "devtools"    },
-  { token: "doordash",         name: "DoorDash",         sector: "consumer"    },
-  { token: "instacart",        name: "Instacart",        sector: "consumer"    },
   { token: "robinhood",        name: "Robinhood",        sector: "fintech"     },
-  { token: "asana",            name: "Asana",            sector: "saas"        },
-  { token: "discord",          name: "Discord",          sector: "consumer"    },
+  { token: "brex",             name: "Brex",             sector: "fintech"     },
+  { token: "chime",            name: "Chime",            sector: "fintech"     },
+  { token: "block",            name: "Block (Square)",   sector: "fintech"     },
+  { token: "pleo",             name: "Pleo",             sector: "fintech"     },
 
-  // ── Modern devtools / infra ────────────────────────────────────────────────
+  // ── Consumer / marketplace ─────────────────────────────────────────────────
+  { token: "airbnb",           name: "Airbnb",           sector: "consumer"    },
+  { token: "instacart",        name: "Instacart",        sector: "consumer"    },
+  { token: "discord",          name: "Discord",          sector: "consumer"    },
+  { token: "duolingo",         name: "Duolingo",         sector: "consumer"    },
+  { token: "nextdoor",         name: "Nextdoor",         sector: "consumer"    },
+  { token: "reddit",           name: "Reddit",           sector: "consumer"    },
+  { token: "pinterest",        name: "Pinterest",        sector: "consumer"    },
+  { token: "roblox",           name: "Roblox",           sector: "consumer"    },
+  { token: "squarespace",      name: "Squarespace",      sector: "consumer"    },
+
+  // ── Modern devtools / SaaS / infra ─────────────────────────────────────────
+  { token: "gitlab",           name: "GitLab",           sector: "devtools"    },
   { token: "vercel",           name: "Vercel",           sector: "devtools"    },
   { token: "figma",            name: "Figma",            sector: "devtools"    },
-  { token: "notion",           name: "Notion",           sector: "saas"        },
-  { token: "supabase",         name: "Supabase",         sector: "devtools"    },
   { token: "mongodb",          name: "MongoDB",          sector: "devtools"    },
   { token: "datadog",          name: "Datadog",          sector: "devtools"    },
   { token: "cloudflare",       name: "Cloudflare",       sector: "devtools"    },
-  { token: "snowflake",        name: "Snowflake",        sector: "data"        },
+  { token: "planetscale",      name: "PlanetScale",      sector: "devtools"    },
+  { token: "postman",          name: "Postman",          sector: "devtools"    },
+  { token: "twilio",           name: "Twilio",           sector: "devtools"    },
+  { token: "webflow",          name: "Webflow",          sector: "devtools"    },
+  { token: "hubspot",          name: "HubSpot",          sector: "saas"        },
+  { token: "qualtrics",        name: "Qualtrics",        sector: "saas"        },
+  { token: "asana",            name: "Asana",            sector: "saas"        },
+  { token: "dropbox",          name: "Dropbox",          sector: "saas"        },
+  { token: "airtable",         name: "Airtable",         sector: "saas"        },
+  { token: "udemy",            name: "Udemy",            sector: "saas"        },
+
+  // ── Switzerland-based (added 2026-06-24) ───────────────────────────────────
+  { token: "proton",           name: "Proton",           sector: "privacy",     country: "Switzerland" },
+  { token: "scandit",          name: "Scandit",          sector: "computer-vision", country: "Switzerland" },
+  { token: "squirro",          name: "Squirro",          sector: "ai-data",     country: "Switzerland" },
+  { token: "dfinity",          name: "DFINITY",          sector: "blockchain",  country: "Switzerland" },
+  { token: "idquantique",      name: "ID Quantique",     sector: "quantum",     country: "Switzerland" },
+  { token: "onrunning",        name: "On",               sector: "consumer",    country: "Switzerland" },
 ];
 
 module.exports = { GREENHOUSE_COMPANIES };

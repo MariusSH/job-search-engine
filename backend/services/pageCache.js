@@ -19,11 +19,28 @@
 const { chromium } = require("playwright");
 const fs = require("fs");
 const path = require("path");
+const { safeJoin, isSafeHttpUrl } = require("./safePath");
 
 const CACHE_DIR = path.join(__dirname, "../outputs/page-cache");
 
 // Ensure cache directory exists
 if (!fs.existsSync(CACHE_DIR)) fs.mkdirSync(CACHE_DIR, { recursive: true });
+
+// Everything rendered into our HTML comes from third-party job APIs — escape it.
+function esc(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+function safeHref(url) {
+  return isSafeHttpUrl(url) ? esc(url) : "#";
+}
+
+function formatDate(d, opts) {
+  const date = new Date(d);
+  return isNaN(date) ? "" : date.toLocaleDateString("en-GB", opts);
+}
 
 // ── HTML cleaning ─────────────────────────────────────────────────────────────
 
@@ -49,7 +66,7 @@ function cleanHtml(html, originalUrl, fetchedAt, source) {
       /<body[^>]*>/i,
       `$&<div style="background:#1e40af;color:#fff;padding:10px 16px;font-family:sans-serif;font-size:13px;display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:99999">
         <svg width="16" height="16" fill="white" viewBox="0 0 16 16"><polygon points="8,1 10,6 15,6 11,9.5 12.5,14.5 8,11.5 3.5,14.5 5,9.5 1,6 6,6"/></svg>
-        <span><strong>JobAI cached copy</strong> — fetched from ${source} on ${new Date(fetchedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} &nbsp;|&nbsp; <a href="${originalUrl}" target="_blank" rel="noreferrer" style="color:#93c5fd">View live ↗</a> (may have expired)</span>
+        <span><strong>JobAI cached copy</strong> — fetched from ${esc(source)} on ${formatDate(fetchedAt, { day: "numeric", month: "long", year: "numeric" })} &nbsp;|&nbsp; <a href="${safeHref(originalUrl)}" target="_blank" rel="noreferrer" style="color:#93c5fd">View live ↗</a> (may have expired)</span>
       </div>`
     );
 }
@@ -68,8 +85,14 @@ async function cachePage(job) {
   if (!url) {
     return { success: false, reason: "no_url" };
   }
+  if (!isSafeHttpUrl(url)) {
+    return { success: false, reason: "invalid_url" };
+  }
 
-  const jobDir = path.join(CACHE_DIR, jobId);
+  const jobDir = safeJoin(CACHE_DIR, jobId);
+  if (!jobDir) {
+    return { success: false, reason: "invalid_id" };
+  }
   if (!fs.existsSync(jobDir)) fs.mkdirSync(jobDir, { recursive: true });
 
   const metaPath       = path.join(jobDir, "meta.json");
@@ -114,7 +137,9 @@ async function cachePage(job) {
     await page.route("**/*", (route) => {
       const url = route.request().url();
       if (
-        /doubleclick|googlesyndication|facebook\.net|googletagmanager|analytics|ads|tracking/.test(url)
+        /doubleclick|googlesyndication|facebook\.net|googletagmanager|analytics|ads|tracking/.test(url) ||
+        // Also catches redirects from a public URL to localhost / the LAN
+        !isSafeHttpUrl(url)
       ) {
         route.abort();
       } else {
@@ -127,28 +152,50 @@ async function cachePage(job) {
       timeout:   30000,
     }).catch(() => null);
 
-    // If the page loaded
+    // Detect bot-blocking / Cloudflare challenge pages — they return a 2xx
+    // response object so the old `if (response)` check accepted them as
+    // valid content. We need to inspect the rendered body.
+    let isBlocked = false;
+    let renderedTextLen = 0;
     if (response) {
-      // Screenshot
+      try {
+        const bodyText = await page.evaluate(() => (document.body?.innerText || "").trim());
+        renderedTextLen = bodyText.length;
+        const blockMarkers = /just a moment|checking your browser|verify(ing)? you are human|enable javascript and cookies|cf-ray|cloudflare|access denied|forbidden|captcha|please complete the security check/i;
+        if (blockMarkers.test(bodyText) || renderedTextLen < 200) {
+          isBlocked = true;
+        }
+      } catch { /* fall through */ }
+    }
+
+    if (response && !isBlocked) {
       await page.screenshot({
         path:     screenshotPath,
         fullPage: true,
       }).catch(() => {});
 
-      // Full HTML — get it after JS has rendered
       const html = await page.content();
       const cleaned = cleanHtml(html, url, fetchedAt, source);
       fs.writeFileSync(htmlPath, cleaned, "utf8");
     } else {
-      // Fallback: generate a minimal HTML from the structured job data
+      // Either Playwright never got a response, or the page was bot-blocked.
+      // Use the structured fallback so the user always sees the offer content.
+      if (isBlocked) {
+        console.warn(`[pageCache] Blocked/challenge page for ${url} (textLen=${renderedTextLen}) — using structured fallback`);
+      }
       const fallbackHtml = generateFallbackHtml(job, fetchedAt);
       fs.writeFileSync(htmlPath, fallbackHtml, "utf8");
     }
 
-    // Meta
+    // Meta — store the FULL job object so the read-side fallback can regenerate
+    // a rich page (description, requirements, skills, …) when the cached HTML
+    // turns out to be a bot-block. Previously meta had only 5 fields and the
+    // fallback rendered nearly empty.
     fs.writeFileSync(metaPath, JSON.stringify({
+      ...job,
       jobId, url, title, company, source, fetchedAt,
       hasScreenshot: fs.existsSync(screenshotPath),
+      blocked: isBlocked || false,
     }, null, 2), "utf8");
 
     return {
@@ -166,6 +213,7 @@ async function cachePage(job) {
     const fallbackHtml = generateFallbackHtml(job, fetchedAt);
     fs.writeFileSync(htmlPath, fallbackHtml, "utf8");
     fs.writeFileSync(metaPath, JSON.stringify({
+      ...job,
       jobId, url, title, company, source, fetchedAt,
       fallback: true,
       error: err.message,
@@ -187,27 +235,30 @@ async function cachePage(job) {
  * Generate a clean, well-formatted HTML page from structured job data.
  * Used as fallback when Playwright cannot access the portal page.
  */
-function generateFallbackHtml(job, fetchedAt) {
+function generateFallbackHtml(job, fetchedAt = job.fetchedAt) {
   const {
     title = "", company = "", location = "", remote = "",
     salary = "", source = "", url = "", postedAt = "",
-    description = "", responsibilities = [], requirements = [],
-    skills = [],
+    description = "",
   } = job;
+  const asList = (v) => (Array.isArray(v) ? v : []);
+  const skills = asList(job.skills);
+  const responsibilities = asList(job.responsibilities);
+  const requirements = asList(job.requirements);
 
   const skillsHtml = skills.length
-    ? `<div class="skills">${skills.map((s) => `<span class="skill">${s}</span>`).join("")}</div>`
+    ? `<div class="skills">${skills.map((s) => `<span class="skill">${esc(s)}</span>`).join("")}</div>`
     : "";
 
   const listHtml = (items) =>
-    items.map((i) => `<li>${i}</li>`).join("");
+    items.map((i) => `<li>${esc(i)}</li>`).join("");
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${title} — ${company}</title>
+  <title>${esc(title)} — ${esc(company)}</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f8f9fa; color: #1a1a2e; }
@@ -237,7 +288,7 @@ function generateFallbackHtml(job, fetchedAt) {
 <body>
   <div class="banner">
     <svg width="16" height="16" fill="white" viewBox="0 0 16 16"><polygon points="8,1 10,6 15,6 11,9.5 12.5,14.5 8,11.5 3.5,14.5 5,9.5 1,6 6,6"/></svg>
-    <span><strong>JobAI cached copy</strong> — fetched from ${source} on ${new Date(fetchedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} &nbsp;|&nbsp; <a href="${url}" target="_blank" rel="noreferrer">View live ↗</a> (may have expired)</span>
+    <span><strong>JobAI cached copy</strong> — fetched from ${esc(source)} on ${formatDate(fetchedAt, { day: "numeric", month: "long", year: "numeric" })} &nbsp;|&nbsp; <a href="${safeHref(url)}" target="_blank" rel="noreferrer">View live ↗</a> (may have expired)</span>
   </div>
 
   <div class="container">
@@ -246,19 +297,19 @@ function generateFallbackHtml(job, fetchedAt) {
     </div>
 
     <div class="header">
-      <div class="company">${company}</div>
-      <div class="title">${title}</div>
+      <div class="company">${esc(company)}</div>
+      <div class="title">${esc(title)}</div>
       <div class="meta">
-        ${location ? `<span class="badge badge-loc">&#128205; ${location}</span>` : ""}
-        ${remote   ? `<span class="badge badge-loc">${remote}</span>` : ""}
-        ${salary   ? `<span class="badge badge-sal">&#128181; ${salary}</span>` : ""}
-        ${source   ? `<span class="badge badge-src">${source}</span>` : ""}
-        ${postedAt ? `<span class="badge badge-date">Posted ${new Date(postedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</span>` : ""}
+        ${location ? `<span class="badge badge-loc">&#128205; ${esc(location)}</span>` : ""}
+        ${remote   ? `<span class="badge badge-loc">${esc(remote)}</span>` : ""}
+        ${salary   ? `<span class="badge badge-sal">&#128181; ${esc(salary)}</span>` : ""}
+        ${source   ? `<span class="badge badge-src">${esc(source)}</span>` : ""}
+        ${formatDate(postedAt) ? `<span class="badge badge-date">Posted ${formatDate(postedAt, { day: "numeric", month: "short" })}</span>` : ""}
       </div>
       ${skillsHtml}
     </div>
 
-    ${description ? `<div class="section"><h2>About the role</h2><p>${description.replace(/\n/g, "<br>")}</p></div>` : ""}
+    ${description ? `<div class="section"><h2>About the role</h2><p>${esc(description).replace(/\n/g, "<br>")}</p></div>` : ""}
 
     ${responsibilities.length ? `<div class="section"><h2>Responsibilities</h2><ul>${listHtml(responsibilities)}</ul></div>` : ""}
 
@@ -296,24 +347,30 @@ async function cachePages(jobs) {
 
 // ── Accessors ─────────────────────────────────────────────────────────────────
 
-function getCachedHtmlPath(jobId) {
-  const p = path.join(CACHE_DIR, jobId, "page.html");
+// Returns the path of `file` inside the job's cache dir if it exists, else null.
+// jobId comes straight from the URL — safeJoin rejects "..", slashes, etc.
+function cachedFile(jobId, file) {
+  const jobDir = safeJoin(CACHE_DIR, jobId);
+  if (!jobDir) return null;
+  const p = path.join(jobDir, file);
   return fs.existsSync(p) ? p : null;
+}
+
+function getCachedHtmlPath(jobId) {
+  return cachedFile(jobId, "page.html");
 }
 
 function getCachedScreenshotPath(jobId) {
-  const p = path.join(CACHE_DIR, jobId, "screenshot.png");
-  return fs.existsSync(p) ? p : null;
+  return cachedFile(jobId, "screenshot.png");
 }
 
 function getCachedMeta(jobId) {
-  const p = path.join(CACHE_DIR, jobId, "meta.json");
-  if (!fs.existsSync(p)) return null;
-  return JSON.parse(fs.readFileSync(p, "utf8"));
+  const p = cachedFile(jobId, "meta.json");
+  return p ? JSON.parse(fs.readFileSync(p, "utf8")) : null;
 }
 
 function isCached(jobId) {
-  return fs.existsSync(path.join(CACHE_DIR, jobId, "meta.json"));
+  return cachedFile(jobId, "meta.json") != null;
 }
 
 module.exports = {

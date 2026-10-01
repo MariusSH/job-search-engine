@@ -9,8 +9,7 @@
  *   - Remotive      → free API, remote jobs worldwide
  *   - Arbeitnow     → free API, strong European coverage
  *   - France Travail→ free API (Pôle Emploi), French market
- *   - WTTJ          → Welcome to the Jungle public API
- *   - Greenhouse    → official ATS public boards (Anthropic, OpenAI, Stripe, …)
+ *   - Greenhouse    → official ATS public boards (Anthropic, Stripe, Databricks, …)
  *
  * NOT supported: LinkedIn, Indeed — both prohibit automated access in their ToS.
  *
@@ -28,6 +27,7 @@
 
 const axios = require("axios");
 const { GREENHOUSE_COMPANIES } = require("../data/greenhouseCompanies");
+const portalHealth = require("./portalHealth");
 
 // Mock mode is auto-activated when no DeepSeek key is set — returns sample data
 // so the UI can be developed locally without API costs.
@@ -253,40 +253,11 @@ async function searchFranceTravail(query, location) {
   }));
 }
 
-// ── WTTJ (Welcome to the Jungle) ─────────────────────────────────────────────
-// Public search endpoint, no auth needed.
-
-async function searchWTTJ(query, location) {
-  const data = await safeGet(
-    "https://api.welcometothejungle.com/api/v1/jobs",
-    {
-      query,
-      page:           1,
-      per_page:       5,
-      contract_type:  "FULL_TIME",
-      ...(location ? { location } : {}),
-    }
-  );
-  if (!data?.jobs) return [];
-
-  return data.jobs.map((j) => ({
-    id:          `wttj_${j.slug}`,
-    title:       j.name,
-    company:     j.organization?.name || "",
-    location:    j.offices?.map((o) => o.city).join(", ") || location || "",
-    remote:      j.remote_level ? `Remote: ${j.remote_level}` : null,
-    salary:      j.salary_period ? `${j.salary_min}–${j.salary_max} ${j.salary_currency}/${j.salary_period}` : null,
-    description: j.profile?.replace(/<[^>]+>/g, " ").slice(0, 800) || "",
-    responsibilities: [],
-    requirements:     [],
-    skills:           (j.contract_type_labels || []),
-    postedAt:    toISO(j.published_at),
-    url:         `https://www.welcometothejungle.com/jobs/${j.slug}`,
-    applyUrl:    `https://www.welcometothejungle.com/jobs/${j.slug}`,
-    source:      "Welcome to the Jungle",
-    sourceId:    j.slug,
-  }));
-}
+// ── Welcome to the Jungle ─────────────────────────────────────────────────────
+// Removed 2026-06-12 — their public search API (api.welcometothejungle.com/api/v1/jobs
+// and tested variants) now returns 404. WTTJ no longer exposes an unauthenticated
+// search endpoint. Authenticated scraping via portalSessionService still works for
+// fetching individual job pages once a user is logged in.
 
 // ── Greenhouse (ATS public boards) ────────────────────────────────────────────
 // Official Greenhouse Job Board API. No auth, no key. Each company that hosts on
@@ -305,14 +276,32 @@ function matchesQuery(title, query) {
   return terms.some((t) => t.trim() && lowerTitle.includes(t.trim()));
 }
 
+// Country → child-location aliases. Lets a "Switzerland" search match a Greenhouse
+// posting tagged just "Zurich" or "Geneva", which it otherwise wouldn't.
+const COUNTRY_ALIASES = {
+  switzerland: ["switzerland","schweiz","suisse","svizzera","zurich","zürich","geneva","genève","bern","basel","lausanne","lugano","luzern","lucerne","winterthur","zug","st. gallen","st gallen","ticino","romandie","vaud"],
+  france:      ["france","paris","lyon","marseille","toulouse","nantes","bordeaux","lille","strasbourg","nice","rennes","montpellier"],
+  germany:     ["germany","deutschland","berlin","munich","münchen","hamburg","frankfurt","cologne","köln","stuttgart","düsseldorf","leipzig"],
+  uk:          ["uk","united kingdom","england","london","manchester","edinburgh","glasgow","birmingham","bristol","cambridge","oxford"],
+  usa:         ["usa","united states","us","new york","nyc","san francisco","sf","los angeles","la","seattle","boston","chicago","austin","denver","portland","washington dc","dc"],
+  netherlands: ["netherlands","amsterdam","rotterdam","utrecht","the hague","eindhoven"],
+};
+
 function matchesLocation(jobLoc, searchLoc) {
   if (!searchLoc) return true;
   if (!jobLoc) return true; // unknown location is permissive
   const j = jobLoc.toLowerCase();
   const s = searchLoc.toLowerCase();
   if (/remote/.test(j)) return true;
-  // Loose city/country match
-  return s.split(/[\s,]+/).some((tok) => tok.length > 2 && j.includes(tok));
+
+  // Expand searchLoc using country aliases — a "Switzerland" query should match "Zurich" etc.
+  const tokens = new Set(s.split(/[\s,]+/).filter((t) => t.length > 2));
+  for (const [country, aliases] of Object.entries(COUNTRY_ALIASES)) {
+    if (s.includes(country) || aliases.some((a) => s === a || s.includes(a))) {
+      aliases.forEach((a) => tokens.add(a));
+    }
+  }
+  return Array.from(tokens).some((tok) => tok.length > 2 && j.includes(tok));
 }
 
 function stripHtml(html) {
@@ -423,18 +412,17 @@ async function searchGreenhouse(query, location) {
  *
  * @param {string[]} jobTitles
  * @param {string}   location
- * @param {string[]} portals  — subset of ["adzuna","remotive","arbeitnow","francetravail","wttj","greenhouse"]
+ * @param {string[]} portals  — subset of ["adzuna","remotive","arbeitnow","francetravail","greenhouse"]
  */
 async function searchAllPortals(jobTitles, location, portals = ["adzuna", "remotive", "arbeitnow", "greenhouse"]) {
   const query = jobTitles.slice(0, 3).join(" OR ");
   const tasks = [];
 
-  if (portals.includes("adzuna"))       tasks.push(searchAdzuna(query, location));
-  if (portals.includes("remotive"))     tasks.push(searchRemotive(query));
-  if (portals.includes("arbeitnow"))    tasks.push(searchArbeitnow(query, location));
-  if (portals.includes("francetravail"))tasks.push(searchFranceTravail(query, location));
-  if (portals.includes("wttj"))         tasks.push(searchWTTJ(query, location));
-  if (portals.includes("greenhouse"))   tasks.push(searchGreenhouse(query, location));
+  if (portals.includes("adzuna"))       tasks.push(portalHealth.track("adzuna",       () => searchAdzuna(query, location)));
+  if (portals.includes("remotive"))     tasks.push(portalHealth.track("remotive",     () => searchRemotive(query)));
+  if (portals.includes("arbeitnow"))    tasks.push(portalHealth.track("arbeitnow",    () => searchArbeitnow(query, location)));
+  if (portals.includes("francetravail"))tasks.push(portalHealth.track("francetravail",() => searchFranceTravail(query, location)));
+  if (portals.includes("greenhouse"))   tasks.push(portalHealth.track("greenhouse",   () => searchGreenhouse(query, location)));
 
   const results = await Promise.allSettled(tasks);
   const all = results

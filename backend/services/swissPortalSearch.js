@@ -20,6 +20,7 @@
  */
 
 const axios = require("axios");
+const portalHealth = require("./portalHealth");
 
 // ── Shared headers ─────────────────────────────────────────────────────────
 const HEADERS = {
@@ -65,86 +66,108 @@ function stripHtml(html = "") {
 }
 
 // ── 1. jobs.ch (German Switzerland) ─────────────────────────────────────────
-// Largest Swiss portal. JobCloud's internal JSON API, publicly accessible.
+// Largest Swiss portal. JobCloud's public search API.
+// Endpoint updated 2026-06-24 — the old /api/jobsearch/v1/listings now returns 404.
 
 async function searchJobsCh(query, location) {
+  // Empty location returns broader Swiss-wide results (179 vs 8 for "Switzerland"),
+  // because the "Switzerland" location filter on jobs.ch is exact-match on a country
+  // tag rather than a Swiss-wide flag.
   const data = await get(
-    "https://www.jobs.ch/api/jobsearch/v1/listings/",
+    "https://www.jobs.ch/api/v1/public/search",
     {
-      rows:     10,
-      term:     query,
-      location: location || "Schweiz",
-      language: "en",
+      query:    query,
+      location: location || "",
+      rows:     20,
     },
     { Referer: "https://www.jobs.ch/" }
   );
 
   if (!data?.documents) return [];
 
-  return data.documents.map((j) => ({
-    id:              `jobsch_${j.job_id || j.slug}`,
-    title:           j.title,
-    company:         j.company?.name || j.company_name || "",
-    location:        j.location?.city || j.locations?.[0]?.city || location || "Switzerland",
-    remote:          j.homeoffice_percentage > 0 ? `${j.homeoffice_percentage}% remote` : null,
-    salary:          j.salary ? `${j.salary.from || ""}–${j.salary.to || ""} CHF` : null,
-    description:     stripHtml(j.body || j.description || "").slice(0, 800),
-    responsibilities:[],
-    requirements:    [],
-    skills:          (j.skills || []).map((s) => s.name || s),
-    postedAt:        toISO(j.publication_date || j.created_at),
-    url:             `https://www.jobs.ch/en/vacancies/detail/${j.slug || j.job_id}/`,
-    applyUrl:        j.apply_url || `https://www.jobs.ch/en/vacancies/detail/${j.slug || j.job_id}/`,
-    source:          "jobs.ch",
-    sourceId:        String(j.job_id || j.slug),
-    workload:        j.workload ? `${j.workload.from}–${j.workload.to}%` : null,
-  }));
+  return data.documents.map((j) => {
+    const detailUrl =
+      j._links?.detail_en?.href ||
+      j._links?.detail_de?.href ||
+      j._links?.detail_fr?.href ||
+      `https://www.jobs.ch/en/vacancies/detail/${j.slug || j.job_id}/`;
+    const grade = (j.tags || []).find((t) => t.type === "employment_grade");
+    return {
+      id:              `jobsch_${j.job_id || j.slug}`,
+      title:           j.title,
+      company:         j.company_name || (j.company_slug ? j.company_slug.split("-").slice(1).join(" ") : ""),
+      location:        j.location?.city || location || "Switzerland",
+      remote:          /remote|homeoffice|home office/i.test(j.preview || "") ? "Remote possible" : null,
+      salary:          null,
+      description:     stripHtml(j.preview || j.body || "").slice(0, 800),
+      responsibilities:[],
+      requirements:    [],
+      skills:          [],
+      postedAt:        j.age != null ? new Date(Date.now() - j.age * 864e5).toISOString() : toISO(j.publication_date),
+      url:             detailUrl,
+      applyUrl:        detailUrl,
+      source:          "jobs.ch",
+      sourceId:        String(j.job_id || j.slug),
+      workload:        grade ? `${grade.value_min}–${grade.value_max}%` : null,
+    };
+  });
 }
 
 // ── 2. jobup.ch (French Switzerland — Romandie) ──────────────────────────────
 // Same JobCloud backend as jobs.ch, different endpoint.
 
 async function searchJobupCh(query, location) {
-  // Romandie cities
-  const romandieLocations = ["genève", "geneva", "lausanne", "vaud", "fribourg",
-    "neuchâtel", "valais", "jura", "romandie", "suisse romande"];
-  const isRomandie = romandieLocations.some((l) =>
-    (location || "").toLowerCase().includes(l)
-  );
-  // Only query jobup.ch when the user is looking for Romandie or hasn't specified
-  if (location && !isRomandie) return [];
+  // jobup.ch is the French-language sister of jobs.ch (same JobCloud backend, Romandie-focused
+  // editorial coverage). Fire it for any Swiss-context search — its index includes German Swiss
+  // jobs too. Only suppress when the user explicitly searches a non-Swiss location.
+  const loc = (location || "").toLowerCase();
+  const swissContext = !loc || /switzerland|schweiz|suisse|svizzera|gen[èe]ve|geneva|lausanne|vaud|fribourg|neuch[âa]tel|valais|jura|romandie|z[üu]rich|bern|basel|lugano|luzern|lucerne|winterthur|zug|st\.?\s*gallen|chur|ticino|aargau/i.test(loc);
+  if (!swissContext) return [];
 
+  // jobup.ch doesn't support an "OR" query operator — passing the joined
+  // multi-title query returns 0–3 results vs ~14 for a single term.
+  // Strip OR-joining and use the first title only (broader recall).
+  const singleTitle = (query.split(/\s+or\s+/i)[0] || "").trim();
+  // Empty location returns the broadest Swiss-wide result set (107 vs 0 for the
+  // old "Suisse romande" default), so prefer empty over a forced fallback.
   const data = await get(
-    "https://www.jobup.ch/api/jobsearch/v1/listings/",
+    "https://www.jobup.ch/api/v1/public/search",
     {
-      rows:     10,
-      term:     query,
-      location: location || "Suisse romande",
-      language: "fr",
+      query:    singleTitle,
+      location: location || "",
+      rows:     20,
     },
     { Referer: "https://www.jobup.ch/" }
   );
 
   if (!data?.documents) return [];
 
-  return data.documents.map((j) => ({
-    id:              `jobup_${j.job_id || j.slug}`,
-    title:           j.title,
-    company:         j.company?.name || j.company_name || "",
-    location:        j.location?.city || j.locations?.[0]?.city || location || "Suisse romande",
-    remote:          j.homeoffice_percentage > 0 ? `${j.homeoffice_percentage}% remote` : null,
-    salary:          j.salary ? `${j.salary.from || ""}–${j.salary.to || ""} CHF` : null,
-    description:     stripHtml(j.body || j.description || "").slice(0, 800),
-    responsibilities:[],
-    requirements:    [],
-    skills:          (j.skills || []).map((s) => s.name || s),
-    postedAt:        toISO(j.publication_date || j.created_at),
-    url:             `https://www.jobup.ch/en/jobs/detail/${j.slug || j.job_id}/`,
-    applyUrl:        j.apply_url || `https://www.jobup.ch/en/jobs/detail/${j.slug || j.job_id}/`,
-    source:          "jobup.ch",
-    sourceId:        String(j.job_id || j.slug),
-    workload:        j.workload ? `${j.workload.from}–${j.workload.to}%` : null,
-  }));
+  return data.documents.map((j) => {
+    const detailUrl =
+      j._links?.detail_fr?.href ||
+      j._links?.detail_en?.href ||
+      j._links?.detail_de?.href ||
+      `https://www.jobup.ch/en/jobs/detail/${j.slug || j.job_id}/`;
+    const grade = (j.tags || []).find((t) => t.type === "employment_grade");
+    return {
+      id:              `jobup_${j.job_id || j.slug}`,
+      title:           j.title,
+      company:         j.company_name || (j.company_slug ? j.company_slug.split("-").slice(1).join(" ") : ""),
+      location:        j.location?.city || location || "Suisse romande",
+      remote:          /remote|télétravail|home office/i.test(j.preview || "") ? "Remote possible" : null,
+      salary:          null,
+      description:     stripHtml(j.preview || j.body || "").slice(0, 800),
+      responsibilities:[],
+      requirements:    [],
+      skills:          [],
+      postedAt:        j.age != null ? new Date(Date.now() - j.age * 864e5).toISOString() : toISO(j.publication_date),
+      url:             detailUrl,
+      applyUrl:        detailUrl,
+      source:          "jobup.ch",
+      sourceId:        String(j.job_id || j.slug),
+      workload:        grade ? `${grade.value_min}–${grade.value_max}%` : null,
+    };
+  });
 }
 
 // ── 3. JobScout24.ch ──────────────────────────────────────────────────────────
@@ -156,7 +179,7 @@ async function searchJobScout24(query, location) {
     {
       q:        query,
       location: location || "",
-      rows:     10,
+      rows:     20,
       lang:     "en",
     },
     { Referer: "https://www.jobscout24.ch/" }
@@ -629,20 +652,23 @@ async function searchSwissPortals(
     active.add("jobtic");
   }
 
+  // jobup.ch listed before jobs.ch so French-Swiss listings win on duplicate
+  // (title + company) dedupe — jobup tends to have the higher-quality French listing
+  // for Romandie companies that also cross-post to jobs.ch in German.
   const tasks = [];
-  if (active.has("jobsch"))      tasks.push(searchJobsCh(query, location));
-  if (active.has("jobup"))       tasks.push(searchJobupCh(query, location));
-  if (active.has("jobscout24"))  tasks.push(searchJobScout24(query, location));
-  if (active.has("jobroom"))     tasks.push(searchJobRoom(query, location));
-  if (active.has("swissdev"))    tasks.push(searchSwissDevJobs(query));
-  if (active.has("ictjobs"))     tasks.push(searchIctJobs(query, location));
-  if (active.has("xing"))        tasks.push(searchXing(query, location));
-  if (active.has("topjobs"))     tasks.push(searchTopjobsCh(query, location));
-  if (active.has("ostjob"))      tasks.push(searchOstjob(query, location));
-  if (active.has("jobtic"))      tasks.push(searchJobtic(query, location));
-  if (active.has("financejobs")) tasks.push(searchFinanceJobs(query, location));
-  if (active.has("pharmajobs"))  tasks.push(searchPharmaJobs(query, location));
-  if (active.has("adzunach"))    tasks.push(searchAdzunaCh(query, location));
+  if (active.has("jobup"))       tasks.push(portalHealth.track("jobup.ch",       () => searchJobupCh(query, location)));
+  if (active.has("jobsch"))      tasks.push(portalHealth.track("jobs.ch",        () => searchJobsCh(query, location)));
+  if (active.has("jobscout24"))  tasks.push(portalHealth.track("jobscout24.ch",  () => searchJobScout24(query, location)));
+  if (active.has("jobroom"))     tasks.push(portalHealth.track("job-room.ch",    () => searchJobRoom(query, location)));
+  if (active.has("swissdev"))    tasks.push(portalHealth.track("swissdevjobs.ch",() => searchSwissDevJobs(query)));
+  if (active.has("ictjobs"))     tasks.push(portalHealth.track("ictjobs.ch",     () => searchIctJobs(query, location)));
+  if (active.has("xing"))        tasks.push(portalHealth.track("xing",           () => searchXing(query, location)));
+  if (active.has("topjobs"))     tasks.push(portalHealth.track("topjobs.ch",     () => searchTopjobsCh(query, location)));
+  if (active.has("ostjob"))      tasks.push(portalHealth.track("ostjob.ch",      () => searchOstjob(query, location)));
+  if (active.has("jobtic"))      tasks.push(portalHealth.track("jobtic.ch",      () => searchJobtic(query, location)));
+  if (active.has("financejobs")) tasks.push(portalHealth.track("financejobs.ch",() => searchFinanceJobs(query, location)));
+  if (active.has("pharmajobs"))  tasks.push(portalHealth.track("pharmajobs.ch",  () => searchPharmaJobs(query, location)));
+  if (active.has("adzunach"))    tasks.push(portalHealth.track("adzuna.ch",      () => searchAdzunaCh(query, location)));
 
   const results = await Promise.allSettled(tasks);
   const all = results

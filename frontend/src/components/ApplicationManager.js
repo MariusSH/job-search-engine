@@ -146,19 +146,19 @@ function ApplicationRow({ job, material, cvData, initialStatus, onStatusChange }
             </>
           )}
 
-          {status === "ready" && job.applyUrl && (
+          {(status === "ready" || status === "error") && job.applyUrl && (
             <button className="btn btn-primary" style={{ fontSize: 12 }} onClick={startAutoFill}>
-              🤖 Auto-Apply
+              {status === "error" ? "🔄 Retry Auto-Apply" : "🤖 Auto-Apply"}
             </button>
           )}
 
-          {status === "ready" && (
+          {(status === "ready" || status === "error") && (
             <a href={job.applyUrl || job.url} target="_blank" rel="noreferrer" className="btn btn-secondary" style={{ fontSize: 12 }}>
               Apply Manually ↗
             </a>
           )}
 
-          {(status === "ready") && (
+          {(status === "ready" || status === "error") && (
             <button className="btn btn-success" style={{ fontSize: 12 }} onClick={markAsApplied} title="If you applied through the portal yourself">
               ✓ Mark as applied
             </button>
@@ -219,23 +219,40 @@ function ApplicationRow({ job, material, cvData, initialStatus, onStatusChange }
   );
 }
 
-function SubmittedCard({ job, appliedAt, onBackToList, otherPending }) {
+const OUTCOME_OPTIONS = [
+  { id: "interview",   label: "📞 Interview",   color: "#1e40af", bg: "rgba(30,64,175,0.10)"  },
+  { id: "offer",       label: "🎉 Offer",       color: "#047857", bg: "rgba(4,120,87,0.10)"   },
+  { id: "rejected",    label: "❌ Rejected",    color: "#b91c1c", bg: "rgba(185,28,28,0.10)"  },
+  { id: "ghosted",     label: "👻 Ghosted",     color: "#7c2d12", bg: "rgba(124,45,18,0.10)"  },
+  { id: "no_response", label: "🤷 No response", color: "#6b7280", bg: "rgba(107,114,128,0.10)"},
+];
+
+function SubmittedCard({ job, application, onBackToList, otherPending, onRecordOutcome }) {
+  const appliedAt = application?.appliedAt;
+  const outcome   = application?.outcome;
+  const outcomes  = application?.outcomes || {};
   const when = appliedAt ? new Date(appliedAt).toLocaleString() : "just now";
+  const outcomeMeta = OUTCOME_OPTIONS.find((o) => o.id === outcome);
+
   return (
     <div style={{
-      background: "linear-gradient(135deg, rgba(16,185,129,0.10), rgba(79,109,245,0.06))",
-      border: "1px solid rgba(16,185,129,0.4)", borderRadius: "var(--radius)",
+      background: outcomeMeta ? outcomeMeta.bg : "linear-gradient(135deg, rgba(16,185,129,0.10), rgba(79,109,245,0.06))",
+      border: `1px solid ${outcomeMeta ? outcomeMeta.color : "rgba(16,185,129,0.4)"}`,
+      borderRadius: "var(--radius)",
       padding: "20px 22px", marginBottom: 12,
     }}>
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
         <div style={{ flex: 1, minWidth: 220 }}>
-          <div style={{ fontSize: 20, fontWeight: 700, color: "#1e7e34", fontFamily: "Syne, sans-serif" }}>
-            🎉 Applied to {job.company}
+          <div style={{ fontSize: 20, fontWeight: 700, color: outcomeMeta ? outcomeMeta.color : "#1e7e34", fontFamily: "Syne, sans-serif" }}>
+            {outcomeMeta ? `${outcomeMeta.label} — ${job.company}` : `🎉 Applied to ${job.company}`}
           </div>
           <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 4 }}>
             {job.title} — submitted {when}
+            {outcome && outcomes[outcome] && (
+              <> · marked {outcomeMeta?.label.replace(/^.\s/, "")?.toLowerCase()} on {new Date(outcomes[outcome]).toLocaleDateString()}</>
+            )}
           </div>
-          {otherPending > 0 && (
+          {otherPending > 0 && !outcome && (
             <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 8 }}>
               You still have {otherPending} other selected job{otherPending !== 1 ? "s" : ""} to apply to.
             </div>
@@ -252,11 +269,40 @@ function SubmittedCard({ job, appliedAt, onBackToList, otherPending }) {
           </button>
         </div>
       </div>
+
+      {/* Outcome controls — appears after submission so user can track what happened next */}
+      {onRecordOutcome && (
+        <div style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid rgba(0,0,0,0.06)" }}>
+          <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary)", marginBottom: 8 }}>
+            {outcome ? "Update outcome:" : "What happened next?"}
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {OUTCOME_OPTIONS.map((opt) => {
+              const isOn = outcome === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  onClick={() => onRecordOutcome(job.id, opt.id)}
+                  style={{
+                    fontSize: 12, padding: "5px 11px", borderRadius: 100, cursor: "pointer",
+                    border: `1px solid ${isOn ? opt.color : "var(--border)"}`,
+                    background: isOn ? opt.bg : "var(--bg-elevated)",
+                    color: isOn ? opt.color : "var(--text-muted)",
+                    fontWeight: isOn ? 600 : 400,
+                  }}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-export default function ApplicationManager({ selectedJobs, generatedMaterials, cvData, applications, onRecordApplication, onBack }) {
+export default function ApplicationManager({ selectedJobs, generatedMaterials, cvData, applications, onRecordApplication, onRecordOutcome, onClearHistory, onBack }) {
   // Seed local statuses from persisted applications so revisiting the screen keeps state
   const [statuses, setStatuses] = useState(() => {
     const seed = {};
@@ -350,9 +396,10 @@ export default function ApplicationManager({ selectedJobs, generatedMaterials, c
             <SubmittedCard
               key={job.id}
               job={job}
-              appliedAt={applications?.[job.id]?.appliedAt}
+              application={applications?.[job.id]}
               onBackToList={onBack}
               otherPending={pendingCount}
+              onRecordOutcome={onRecordOutcome}
             />
           );
         }
@@ -368,8 +415,18 @@ export default function ApplicationManager({ selectedJobs, generatedMaterials, c
         );
       })}
 
-      <div className="flex gap-3 mt-4">
+      <div className="flex gap-3 mt-4" style={{ justifyContent: "space-between", alignItems: "center" }}>
         <button className="btn btn-ghost" onClick={onBack}>← Back to Results</button>
+        {onClearHistory && Object.keys(applications || {}).length > 0 && (
+          <button
+            className="btn btn-ghost"
+            style={{ fontSize: 12, color: "var(--danger)" }}
+            onClick={onClearHistory}
+            title={`Clear application history for ${cvData?.name || "this CV"}`}
+          >
+            🗑 Clear history for this CV
+          </button>
+        )}
       </div>
     </div>
   );

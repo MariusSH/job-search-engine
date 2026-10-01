@@ -6,6 +6,7 @@ const pdfParse = require("pdf-parse");
 const mammoth = require("mammoth");
 const { v4: uuidv4 } = require("uuid");
 const { parseCV } = require("../services/claudeService");
+const { safeJoin } = require("../services/safePath");
 
 const router = express.Router();
 
@@ -159,8 +160,8 @@ router.post("/parse", express.json({ limit: "5mb" }), async (req, res) => {
  * Retrieve a stored CV
  */
 router.get("/:fileId", async (req, res) => {
-  const filePath = path.join(__dirname, "../uploads", req.params.fileId);
-  if (!fs.existsSync(filePath)) {
+  const filePath = safeJoin(path.join(__dirname, "../uploads"), req.params.fileId);
+  if (!filePath || !fs.existsSync(filePath)) {
     return res.status(404).json({ error: "CV not found" });
   }
   res.sendFile(filePath);

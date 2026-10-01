@@ -1,12 +1,14 @@
 const express = require("express");
 const path = require("path");
 const fs = require("fs");
+const JSZip = require("jszip");
 const {
   Document, Paragraph, TextRun, HeadingLevel, AlignmentType,
   BorderStyle, ShadingType, UnderlineType,
 } = require("docx");
 const { Packer } = require("docx");
 const { v4: uuidv4 } = require("uuid");
+const { safeJoin } = require("../services/safePath");
 
 const router = express.Router();
 
@@ -818,6 +820,155 @@ router.post("/review-pdf", (req, res) => {
     res.json({ success: true, filename, downloadPath: `/outputs/${filename}`, isPrintPage: true, acceptedCount });
   } catch (err) {
     res.status(500).json({ error: "PDF generation failed: " + err.message });
+  }
+});
+
+/**
+ * POST /api/documents/adapt-original-cv
+ *
+ * The "right way" to tailor an uploaded .docx CV: open the user's ORIGINAL file
+ * and apply text replacements in place, preserving fonts, tables, colours, bullet
+ * styles, headers — everything they designed deliberately.
+ *
+ * This avoids the long-standing complaint that downloading the adapted CV
+ * produced a generic Calibri rebuild that lost the user's visual identity.
+ *
+ * Body:
+ *   fileId    – the upload's stored filename (e.g. "cv_<uuid>.docx"); the file
+ *               must still exist in uploads/.
+ *   changes   – array of { id, field, original, adapted, reason }
+ *   decisions – { [id]: "accepted" | "rejected" | "pending" }
+ *   company   – string (used to name the output file)
+ *
+ * Only changes with decisions[id] === "accepted" are applied. For each accepted
+ * change, the literal text of `original` is replaced with `adapted` inside the
+ * docx XML — both exact and whitespace-collapsed match are attempted, and any
+ * unmatched changes are returned so the frontend can warn the user.
+ *
+ * Falls back with a 415 / a clear error if the source isn't .docx — in that
+ * case the frontend should call /api/documents/review instead.
+ */
+router.post("/adapt-original-cv", async (req, res) => {
+  const { fileId, changes = [], decisions = {}, company } = req.body;
+
+  if (!fileId) return res.status(400).json({ error: "fileId is required" });
+  if (!/\.docx?$/i.test(fileId)) {
+    return res.status(415).json({
+      error: "Original-CV editing only supports .docx uploads. Use /api/documents/review for PDF/TXT sources.",
+      fallbackTo: "/api/documents/review",
+    });
+  }
+
+  const srcPath = safeJoin(path.join(__dirname, "../uploads"), fileId);
+  if (!srcPath || !fs.existsSync(srcPath)) {
+    return res.status(404).json({ error: "Uploaded CV file not found on server" });
+  }
+
+  // Collect only accepted changes
+  const accepted = (changes || []).filter((c) => decisions[String(c.id)] === "accepted");
+  if (accepted.length === 0) {
+    return res.status(400).json({ error: "No accepted changes — nothing to apply" });
+  }
+
+  try {
+    const zip = await JSZip.loadAsync(fs.readFileSync(srcPath));
+    const docXmlFile = zip.file("word/document.xml");
+    if (!docXmlFile) {
+      return res.status(500).json({ error: "Source .docx has no word/document.xml — file may be corrupted" });
+    }
+    let xml = await docXmlFile.async("string");
+
+    // Helpers
+    const escXml = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const collapseWs = (s) => String(s).replace(/\s+/g, " ").trim();
+
+    const applied   = [];
+    const unmatched = [];
+
+    for (const change of accepted) {
+      const orig = String(change.original || "").trim();
+      const next = String(change.adapted  || "").trim();
+      if (!orig || orig === next) continue;
+
+      const origEsc = escXml(orig);
+      const nextEsc = escXml(next);
+
+      if (xml.includes(origEsc)) {
+        // Exact match — single text run case
+        xml = xml.replace(origEsc, nextEsc);
+        applied.push({ field: change.field, mode: "exact" });
+        continue;
+      }
+
+      // Fallback: try matching after stripping the XML run tags inside a paragraph.
+      // We search at the paragraph (<w:p>) level — if a paragraph's combined text
+      // collapsed-whitespace equals our original, replace the whole paragraph's
+      // text runs with a single new one (loses inline bold/italic inside that
+      // specific paragraph, but preserves paragraph-level styling like bullets).
+      const collapsedOrig = collapseWs(orig);
+      const paraRe = /<w:p\b[^>]*>([\s\S]*?)<\/w:p>/g;
+      let replacedInFallback = false;
+      xml = xml.replace(paraRe, (paraMatch, paraInner) => {
+        if (replacedInFallback) return paraMatch;
+        // Extract visible text from this paragraph
+        const textOnly = collapseWs(
+          (paraInner.match(/<w:t[^>]*>([\s\S]*?)<\/w:t>/g) || [])
+            .map((t) => t.replace(/<[^>]+>/g, ""))
+            .join("")
+            // un-escape so we compare like with like
+            .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+        );
+        if (textOnly !== collapsedOrig) return paraMatch;
+
+        // Replace inner runs with a single run carrying the new text.
+        // We keep <w:pPr>…</w:pPr> (paragraph properties — bullet, spacing, alignment)
+        // so the bullet style etc. survives.
+        const pPrMatch = paraInner.match(/^<w:pPr\b[\s\S]*?<\/w:pPr>/);
+        const pPr = pPrMatch ? pPrMatch[0] : "";
+
+        // Try to preserve the run properties (<w:rPr>) from the first existing run
+        // so font/size/color carry over.
+        const firstRunRPr = (paraInner.match(/<w:r\b[^>]*>\s*<w:rPr>[\s\S]*?<\/w:rPr>/) || [])[0] || "";
+        const rPr = firstRunRPr ? firstRunRPr.replace(/^<w:r\b[^>]*>\s*/, "") : "";
+
+        const newRun = `<w:r>${rPr}<w:t xml:space="preserve">${nextEsc}</w:t></w:r>`;
+        replacedInFallback = true;
+        applied.push({ field: change.field, mode: "paragraph" });
+        return `<w:p>${pPr}${newRun}</w:p>`;
+      });
+
+      if (!replacedInFallback) {
+        unmatched.push({ field: change.field, originalPreview: orig.slice(0, 80) });
+      }
+    }
+
+    if (applied.length === 0) {
+      return res.status(422).json({
+        error: "Could not match any accepted change against the original DOCX text",
+        unmatched,
+      });
+    }
+
+    zip.file("word/document.xml", xml);
+    const buf = await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+
+    const safeCo = (company || "job").replace(/[^a-z0-9]/gi, "_").toLowerCase();
+    const outName = `adapted_original_${safeCo}_${uuidv4().slice(0, 8)}.docx`;
+    const outPath = path.join(__dirname, "../outputs", outName);
+    fs.writeFileSync(outPath, buf);
+
+    res.json({
+      success:      true,
+      filename:     outName,
+      downloadPath: `/outputs/${outName}`,
+      appliedCount: applied.length,
+      applied,
+      unmatched,                    // surfaced so the UI can warn about anything that didn't land
+      preservedFormat: true,
+    });
+  } catch (err) {
+    console.error("[adapt-original-cv]", err);
+    res.status(500).json({ error: "In-place CV adaptation failed: " + err.message });
   }
 });
 

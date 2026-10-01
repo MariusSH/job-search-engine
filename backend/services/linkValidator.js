@@ -12,6 +12,14 @@
  */
 
 const axios = require("axios");
+const { isSafeHttpUrl } = require("./safePath");
+
+// Abort any redirect that leads off the public internet (localhost, LAN, file:).
+function blockUnsafeRedirect(options) {
+  if (!isSafeHttpUrl(`${options.protocol}//${options.hostname}/`)) {
+    throw new Error("Redirect to a non-public address blocked");
+  }
+}
 
 // In-memory cache: url → { status, checkedAt }
 const cache = new Map();
@@ -95,6 +103,8 @@ function containsExpiryPhrase(html) {
  */
 async function checkUrl(url) {
   if (!url) return "unknown";
+  // Never probe localhost / the LAN / non-http schemes on the caller's behalf.
+  if (!isSafeHttpUrl(url)) return "unknown";
 
   // Cache hit
   const cached = cache.get(url);
@@ -109,6 +119,7 @@ async function checkUrl(url) {
     const headRes = await axios.head(url, {
       timeout: 8000,
       maxRedirects: 5,
+      beforeRedirect: blockUnsafeRedirect,
       validateStatus: () => true,
       headers: {
         "User-Agent":
@@ -129,6 +140,7 @@ async function checkUrl(url) {
       const getRes = await axios.get(finalUrl, {
         timeout: 10000,
         maxRedirects: 5,
+      beforeRedirect: blockUnsafeRedirect,
         validateStatus: () => true,
         headers: {
           "User-Agent":

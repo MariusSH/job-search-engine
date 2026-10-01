@@ -1,5 +1,7 @@
 const express = require("express");
 const path = require("path");
+const crypto = require("crypto");
+const { isSafeHttpUrl, isSafeSegment } = require("../services/safePath");
 const { suggestJobTitles, scoreJobFit, generateCoverLetter, adaptCV, rankJobs } = require("../services/claudeService");
 const { searchAllPortals } = require("../services/multiPortalSearch");
 const { searchSwissPortals, SWISS_PORTALS } = require("../services/swissPortalSearch");
@@ -44,7 +46,7 @@ router.get("/portals", (req, res) => {
       // Global
       // LinkedIn Jobs and Indeed are intentionally excluded — both prohibit automated
       // search/access in their Terms of Service. See README "Excluded portals".
-      { id: "greenhouse",    name: "Greenhouse (direct)",   flag: "🌍", countries: ["global","usa","europe","uk"], note: "Anthropic, OpenAI, Stripe, Airbnb, Notion, Hugging Face + 25 more via official ATS API" },
+      { id: "greenhouse",    name: "Greenhouse (direct)",   flag: "🌍", countries: ["global","usa","europe","uk"], note: "Anthropic, Stripe, Databricks, DeepMind, Scale AI, Coinbase + 30 more via official ATS API" },
       { id: "adzuna",        name: "Adzuna",                flag: "🌍", countries: ["global","uk","usa","germany","france","netherlands","italy","canada","europe"], note: "Aggregator, global coverage", requiresKey: true },
       { id: "remotive",      name: "Remotive",              flag: "🌍", countries: ["global"], note: "Remote-only jobs worldwide" },
       { id: "glassdoor",     name: "Glassdoor",             flag: "🌍", countries: ["global","usa","uk","germany","france","canada"], note: "Jobs + company reviews" },
@@ -54,7 +56,6 @@ router.get("/portals", (req, res) => {
       { id: "eures",        name: "EURES",                 flag: "🇪🇺", countries: ["europe"], note: "EU official job mobility portal" },
       // France
       { id: "francetravail",name: "France Travail",        flag: "🇫🇷", countries: ["france"], note: "French public employment service", requiresKey: true },
-      { id: "wttj",         name: "Welcome to the Jungle", flag: "🇫🇷", countries: ["france","europe"], note: "Tech & startups, EU focus" },
       { id: "apec",         name: "APEC",                  flag: "🇫🇷", countries: ["france"], note: "French executive & management jobs" },
       // Germany
       { id: "stepstone",    name: "StepStone",             flag: "🇩🇪", countries: ["germany"], note: "Leading German job board" },
@@ -137,15 +138,17 @@ router.post("/search", async (req, res) => {
   const useSwiss = isSwiss(location) || (swissPortals && swissPortals.length > 0);
 
   try {
+    // NB: empty arrays are truthy in JS, so use length check — otherwise the frontend
+    // sending `portals: []` (no country selected) would query zero portals.
     const [globalResults, swissResults] = await Promise.all([
       searchAllPortals(
         jobTitles, location,
-        portals || ["greenhouse", "adzuna", "remotive", "arbeitnow", "wttj"]
+        portals?.length ? portals : ["greenhouse", "adzuna", "remotive", "arbeitnow"]
       ),
       useSwiss
         ? searchSwissPortals(
             jobTitles, location,
-            swissPortals || ["jobsch", "jobup", "jobscout24", "jobroom", "swissdev", "ictjobs", "adzunach"]
+            swissPortals?.length ? swissPortals : ["jobsch", "jobup", "jobscout24", "jobroom", "swissdev", "ictjobs", "adzunach"]
           )
         : Promise.resolve([]),
     ]);
@@ -234,6 +237,17 @@ router.get("/:jobId/cached-page", (req, res) => {
 
   if (htmlPath) {
     html = require("fs").readFileSync(htmlPath, "utf8");
+    // If a previously-cached page is actually a bot-challenge or near-empty
+    // (saved before we detected blocking), substitute the structured fallback.
+    const visibleText = html.replace(/<script[\s\S]*?<\/script>/gi, "")
+                            .replace(/<style[\s\S]*?<\/style>/gi, "")
+                            .replace(/<[^>]+>/g, " ")
+                            .replace(/\s+/g, " ")
+                            .trim();
+    const looksBlocked = /just a moment|checking your browser|verify(ing)? you are human|enable javascript and cookies|access denied|please complete the security check/i.test(visibleText);
+    if ((visibleText.length < 200 || looksBlocked) && meta) {
+      html = generateFallbackHtml(meta);
+    }
   } else if (meta) {
     // Render a clean, readable fallback from stored API data
     html = generateFallbackHtml(meta);
@@ -245,10 +259,16 @@ router.get("/:jobId/cached-page", (req, res) => {
       </body></html>`);
   }
 
+  // The cached HTML is third-party content. Sandbox it: opaque origin (no access
+  // to our API or the app's storage), and no scripts except our own print hook.
+  const nonce = crypto.randomBytes(16).toString("base64");
+  const sandbox = "sandbox allow-popups allow-popups-to-escape-sandbox" + (print ? " allow-scripts allow-modals" : "");
+  res.setHeader("Content-Security-Policy", `${sandbox}; script-src 'nonce-${nonce}'; object-src 'none'; base-uri 'none'`);
+
   // Inject print support when ?print=1
   if (print) {
     const printCss = `<style>@media print{.jobai-banner{display:none!important}}body{margin:0}</style>`;
-    const printJs  = `<script>window.onload=function(){window.print();}</script>`;
+    const printJs  = `<script nonce="${nonce}">window.onload=function(){window.print();}</script>`;
     html = html.replace("</head>", `${printCss}${printJs}</head>`);
   }
 
@@ -298,6 +318,8 @@ router.get("/:jobId/cache-status", (req, res) => {
 router.post("/:jobId/cache-now", async (req, res) => {
   const job = { ...req.body, id: req.params.jobId };
   if (!job.url) return res.status(400).json({ error: "url is required" });
+  if (!isSafeHttpUrl(job.url)) return res.status(400).json({ error: "url must be a public http(s) link" });
+  if (!isSafeSegment(job.id)) return res.status(400).json({ error: "invalid job id" });
   try {
     const result = await cachePage(job);
     res.json(result);
