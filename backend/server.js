@@ -30,9 +30,9 @@ const limiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 100,
   message: { error: "Too many requests, please try again later." },
-  // The portal health panel polls these every few seconds — counting them would
+  // The portal health panel polls this every few seconds — counting it would
   // exhaust the budget within minutes and 429 every real request.
-  skip: (req) => req.method === "GET" && /^\/portals\/(health|status)\/?$/.test(req.path),
+  skip: (req) => req.method === "GET" && /^\/portals\/health\/?$/.test(req.path),
 });
 app.use("/api/", limiter);
 

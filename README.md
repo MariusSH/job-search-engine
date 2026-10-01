@@ -1,229 +1,201 @@
-# ⚡ JobAI — AI-Powered Job Search Engine
+# ⚡ JobAI — AI-Powered Job Search & Application Assistant
 
-An end-to-end AI-powered job search and application platform. Upload your CV, define your interests, let AI find the best-matching jobs, generate tailored cover letters and adapted CVs, then auto-fill applications on external portals.
+**Upload a CV → get ranked, real job offers from 18 sources → tailor your CV and cover letter for each one → apply with a human-in-the-loop browser assistant.**
+
+A full-stack project (Node.js · React · LLMs · Playwright) that I designed and built end-to-end to solve my own job search: aggregating offers across Switzerland and Europe, scoring how well each one fits my profile, and adapting my application documents without destroying their formatting.
+
+![Node.js](https://img.shields.io/badge/Node.js-Express-339933?logo=node.js&logoColor=white)
+![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
+![Playwright](https://img.shields.io/badge/Playwright-Chromium-2EAD33?logo=playwright&logoColor=white)
+![LLM](https://img.shields.io/badge/LLM-DeepSeek%20(OpenAI--compatible)-4f6df5)
+![Python](https://img.shields.io/badge/Evaluation-Python%20%2F%20Jupyter-3776AB?logo=python&logoColor=white)
+
+<p align="center">
+  <img src="docs/jobai-demo.gif" alt="JobAI walkthrough: CV upload, job preferences, ranked Swiss job offers, live portal health, and reviewing AI-suggested CV changes" width="900">
+  <br>
+  <sub>Real search results from Swiss portals · fictional sample CV · LLM in mock mode</sub>
+</p>
 
 ---
 
-## Features
+## Highlights
 
-| Feature | Description |
+| | |
 |---|---|
-| 📄 CV Upload & Parsing | PDF, DOCX, TXT — DeepSeek extracts structured profile data |
-| 🎯 Job Suggestions | AI suggests additional roles based on your profile |
-| 🔍 Job Search | Multi-portal search (Adzuna, Remotive, Arbeitnow, France Travail, Swiss portals) + direct ATS integration (Greenhouse boards for 36 top tech companies — list verified live) |
-| 📊 Fit Scoring | Each job scored 0–100 against your skills & experience |
-| ✍️ Cover Letter | Personalized cover letters generated per job |
-| 📋 CV Adaptation | CV reordered/reworded to match each role; **changes highlighted in yellow** in DOCX |
-| 🤖 Auto-Apply | Playwright browser automation fills forms on Greenhouse, Lever, Workday, and generic portals |
-| ✅ Human-in-the-Loop | You always review and confirm before any submission |
+| 🔍 **Multi-source aggregation** | Parallel search across 5 global APIs (Adzuna, Remotive, Arbeitnow, France Travail, Greenhouse) and 13 Swiss portals (jobs.ch, jobup.ch, Job-Room, SwissDevJobs, …), with de-duplication and automatic Swiss detection from the location. |
+| 🏢 **Direct ATS integration** | Reads the official Greenhouse Job Board API of **43 tech companies** (Anthropic, Stripe, Databricks, DeepMind, Scale AI, Cloudflare, …) — offers come straight from the source, before they reach aggregators. |
+| 🎯 **LLM fit scoring** | Each offer is scored 0–100 against the parsed CV, with structured JSON output and a repair step for malformed model responses. |
+| 📊 **Measured, not assumed** | A [Jupyter evaluation](#-evaluation) compares the LLM ranker with sentence-transformer embeddings and TF-IDF using Precision@5, NDCG@10, MRR and ROC-AUC. |
+| 📄 **Format-preserving CV tailoring** | Accepted edits are applied *inside the original .docx XML* — fonts, tables, colours and bullets are kept. Every change is reviewed individually (accept / reject / edit) before export. |
+| 🤖 **Human-in-the-loop auto-apply** | Playwright pre-fills Greenhouse, Lever and generic forms; nothing is submitted until the user confirms. |
+| 🔗 **Offers that don't disappear** | Job pages are cached at search time (HTML + screenshot) and dead links are detected in EN / FR / DE / IT / NL. |
+| 🩺 **Live portal health** | A dashboard tracks success rate, latency and last error per portal, so a broken integration is visible immediately. |
 
 ---
 
-## Tech Stack
+## Architecture
 
-- **Backend**: Node.js + Express
-- **Frontend**: React 18
-- **AI**: DeepSeek API (OpenAI-compatible) — `deepseek-v4-pro`
-- **Job Search**: Adzuna, Remotive, Arbeitnow, France Travail, Greenhouse public boards (Anthropic, Stripe, Databricks, Scale AI, DeepMind, Airbnb, Coinbase, Figma, Datadog, Cloudflare, and 26 more), jobs.ch / jobup.ch / JobScout24 / Job-Room / SwissDevJobs / ICTjobs — all via official APIs. LinkedIn and Indeed intentionally excluded ([see below](#design-decision-excluded-portals)).
-- **Auto-Apply**: Playwright (Chromium)
-- **Document Generation**: docx library (DOCX output)
-- **CV Parsing**: pdf-parse + mammoth
+```mermaid
+flowchart LR
+    U[React frontend] -->|REST| API[Express API]
+    API --> CV[CV parsing<br/>pdf-parse · mammoth]
+    API --> S[Search orchestrator]
+    S --> G[Global APIs<br/>Adzuna · Remotive · Arbeitnow<br/>France Travail · Greenhouse]
+    S --> CH[13 Swiss portals]
+    S --> H[(Portal health stats)]
+    API --> LLM[LLM service<br/>parse · rank · score<br/>cover letter · CV adaptation]
+    API --> D[Document engine<br/>DOCX / print-ready HTML<br/>in-place .docx editing]
+    API --> PW[Playwright<br/>page cache · auto-fill]
+    API --> LV[Link validator]
+```
+
+**User flow:** upload CV → choose countries & portals → AI-ranked results → review suggested CV changes side by side with the original → download tailored CV + cover letter → assisted application.
 
 ---
 
-## Project Structure
+## 📊 Evaluation
+
+A ranking system without an evaluation harness is a guess, not a model. [`notebooks/evaluation.ipynb`](./notebooks/evaluation.ipynb) benchmarks three job–CV fit methods on a hand-labeled set of 15 postings:
+
+| Method | Role |
+|---|---|
+| LLM scoring | Current production ranker |
+| Sentence-transformer embeddings + cosine | Free, fast, deterministic baseline |
+| TF-IDF + cosine | Lexical sanity-check baseline |
+
+**Findings**
+- The **LLM is the strongest ranker** on all four metrics — it reasons about transferable experience, not just word overlap.
+- **Embeddings come surprisingly close** at near-zero marginal cost (~5 ms/job on CPU vs ~1 s and an API call per job for the LLM). This motivates a **two-stage design**: embeddings for retrieval, LLM re-ranking of the top 20 only.
+- **TF-IDF lags both**, confirming that semantic similarity matters more than keyword matching.
+- **Known failure modes**, documented honestly: hard requirements (e.g. a mandatory PhD) and under-levelled roles are not penalised by any method → next step is a level/requirement filter and a larger labeled set (n≈200).
+
+LLM scores are cached so the notebook reproduces without an API key. See [`notebooks/README.md`](./notebooks/README.md).
+
+---
+
+## Engineering decisions
+
+**Respecting platform terms — no LinkedIn, no Indeed.**
+Both forbid automated access in their Terms of Service (LinkedIn User Agreement §8.2, Indeed ToS §3). Integrating them would put users in breach of their own agreements, so the search relies on official or public APIs instead, plus direct ATS feeds. Trade-off: fewer listings, in exchange for a project that can be shared and used without legal ambiguity — and for AI / data roles, ATS feeds are often the *earliest* source of an offer anyway.
+
+**Keeping the user's CV design intact.**
+Regenerating a CV from structured data always produced a generic document. Instead, accepted changes are matched against the text of the original `.docx` and replaced in place (exact match first, then paragraph-level match that keeps paragraph and run properties). Changes that can't be located are reported back to the UI instead of being silently dropped.
+
+**Security for a tool that handles personal data.**
+- Path-traversal protection on every file route (shared `safePath` helper)
+- Headless-browser and HTTP fetches restricted to public `http(s)` URLs — redirects to localhost / LAN are blocked (SSRF protection)
+- Cached third-party pages are HTML-escaped and served in a CSP sandbox
+- API rate limiting
+
+**Works without an API key.** With no `DEEPSEEK_API_KEY`, the backend runs in **mock mode** with realistic sample data, so the whole UI can be explored for free.
+
+---
+
+## Tech stack
+
+| Layer | Tools |
+|---|---|
+| Frontend | React 18, axios, react-dropzone, framer-motion |
+| Backend | Node.js, Express, express-rate-limit, multer |
+| AI | DeepSeek `deepseek-v4-pro` via an OpenAI-compatible API (swappable) |
+| Documents | docx, JSZip (in-place .docx editing), mammoth, pdf-parse |
+| Automation | Playwright (Chromium) — page caching, form pre-filling |
+| Evaluation | Python, Jupyter, sentence-transformers, scikit-learn |
+
+---
+
+## Try it
+
+### Standalone demo (no install)
+Download [`demo/JobAI_demo.html`](./demo/JobAI_demo.html) and open it in a browser — it walks through the full flow with sample data.
+
+### Run locally
+
+```bash
+git clone https://github.com/MariusSH/job-search-engine.git
+cd job-search-engine
+npm run install:all          # also installs Playwright's Chromium
+
+cd backend && cp .env.example .env
+# Optional: set DEEPSEEK_API_KEY — leave it empty to run in mock mode
+
+cd .. && npm run dev         # backend on :3001, frontend on :3000
+```
+
+Then open http://localhost:3000. Optional keys (Adzuna, France Travail) are documented in [`backend/.env.example`](./backend/.env.example).
+
+---
+
+## Project structure
 
 ```
 job-search-engine/
 ├── backend/
-│   ├── server.js                  # Express app entry point
-│   ├── routes/
-│   │   ├── cv.js                  # CV upload & parse endpoints
-│   │   ├── jobs.js                # Search, score, generate materials
-│   │   ├── applications.js        # Auto-fill & submit
-│   │   └── documents.js           # DOCX generation
+│   ├── server.js                    # Express entry point, rate limiting, static files
+│   ├── routes/                      # cv · jobs · documents · applications · portals
 │   ├── services/
-│   │   ├── claudeService.js       # All AI calls (DeepSeek — filename kept for import compatibility)
-│   │   └── applicationService.js  # Playwright browser automation
-│   ├── uploads/                   # Uploaded CVs (gitignored)
-│   ├── outputs/                   # Generated DOCX files (gitignored)
-│   └── .env.example
-├── frontend/
-│   ├── public/
-│   │   └── index.html
-│   └── src/
-│       ├── App.js                 # Root + step routing
-│       ├── App.css                # Global styles
-│       └── components/
-│           ├── CVUpload.js        # Step 1: drag-drop CV upload
-│           ├── JobPreferences.js  # Step 2: interests + AI suggestions
-│           ├── JobResults.js      # Step 3: job list with scores
-│           ├── ApplicationManager.js # Step 4: apply/auto-fill
-│           └── StepIndicator.js   # Progress bar
-├── package.json                   # Workspace root
-└── README.md
+│   │   ├── claudeService.js         # LLM calls (DeepSeek; name kept for import compatibility)
+│   │   ├── multiPortalSearch.js     # Global APIs + Greenhouse ATS
+│   │   ├── swissPortalSearch.js     # 13 Swiss portals
+│   │   ├── pageCache.js             # Offer snapshots (HTML + screenshot)
+│   │   ├── linkValidator.js         # Multilingual dead-link detection
+│   │   ├── applicationService.js    # Playwright auto-fill
+│   │   ├── portalHealth.js          # Per-portal live stats
+│   │   └── safePath.js              # Path-traversal & SSRF guards
+│   └── data/greenhouseCompanies.js  # 43 verified Greenhouse boards
+├── frontend/src/components/         # Upload → preferences → results → review → apply
+├── notebooks/                       # Ranking evaluation (Python / Jupyter)
+└── demo/JobAI_demo.html             # Zero-install demo
 ```
 
----
-
-## Setup
-
-### 1. Clone & Install
-
-```bash
-git clone <your-repo>
-cd job-search-engine
-npm run install:all
-```
-
-### 2. Configure Environment
-
-```bash
-cd backend
-cp .env.example .env
-# Edit .env and set your DEEPSEEK_API_KEY (or leave blank to run in mock mode)
-```
-
-```env
-DEEPSEEK_API_KEY=sk-...
-DEEPSEEK_MODEL=deepseek-v4-pro
-DEEPSEEK_BASE_URL=https://api.deepseek.com
-PORT=3001
-BROWSER_HEADLESS=false   # Keep false to see auto-fill in action
-```
-
-> If `DEEPSEEK_API_KEY` is empty, the backend runs in **mock mode** with sample data — useful for local UI work without API costs.
-
-### 3. Install Playwright Browser
-
-Chromium is auto-installed via the `postinstall` hook when you run `npm run install:all`. If you ever need to reinstall manually:
-
-```bash
-cd backend
-npx playwright install chromium
-```
-
-### 4. Run in Development
-
-```bash
-# From project root — starts both backend (3001) and frontend (3000)
-npm run dev
-```
-
-Then open [http://localhost:3000](http://localhost:3000).
-
----
-
-## API Reference
+<details>
+<summary><strong>API reference</strong></summary>
 
 ### CV
-
 | Method | Endpoint | Description |
 |---|---|---|
-| POST | `/api/cv/upload` | Upload + parse CV (multipart/form-data, field: `cv`) |
-| GET | `/api/cv/:fileId` | Download original CV |
+| POST | `/api/cv/upload` | Upload + parse CV (multipart, field `cv`) |
+| POST | `/api/cv/parse` | Structured LLM parse of raw CV text |
+| GET | `/api/cv/:fileId` | Download the original CV |
 
 ### Jobs
-
-| Method | Endpoint | Body | Description |
-|---|---|---|---|
-| POST | `/api/jobs/suggest-titles` | `{ cvData, userInterests[] }` | AI-suggested job titles |
-| POST | `/api/jobs/search` | `{ jobTitles[], location, cvData }` | Multi-portal parallel search + AI ranking |
-| POST | `/api/jobs/score` | `{ cvData, job }` | Score a single job fit |
-| POST | `/api/jobs/generate-materials` | `{ cvData, job }` | Cover letter + adapted CV |
-
-### Applications
-
-| Method | Endpoint | Body | Description |
-|---|---|---|---|
-| POST | `/api/applications/auto-fill` | `{ job, cvData, coverLetter }` | Open browser, fill form |
-| POST | `/api/applications/confirm-submit/:id` | — | Confirm and submit filled form |
-| DELETE | `/api/applications/cancel/:id` | — | Cancel pending application |
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/api/jobs/portals` | Available portals and countries |
+| POST | `/api/jobs/suggest-titles` | AI-suggested job titles |
+| POST | `/api/jobs/search` | Parallel multi-portal search + AI ranking |
+| POST | `/api/jobs/score` | Score a single job against the CV |
+| POST | `/api/jobs/generate-materials` | Cover letter + adapted CV |
+| GET | `/api/jobs/:jobId/cached-page` | Cached snapshot of the offer |
+| POST | `/api/jobs/check-links` | Batch link health check |
 
 ### Documents
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/api/documents/adapt-original-cv` | Apply accepted changes inside the original .docx |
+| POST | `/api/documents/review` | Merge accepted changes into a new DOCX |
+| POST | `/api/documents/cover-letter` | Cover letter as DOCX |
+| POST | `/api/documents/review-pdf` · `/cover-letter-pdf` | Print-ready HTML for PDF export |
 
-| Method | Endpoint | Body | Description |
-|---|---|---|---|
-| POST | `/api/documents/cover-letter` | `{ coverLetter, cvData, jobTitle, company }` | Generate DOCX cover letter |
-| POST | `/api/documents/adapted-cv` | `{ adaptedCV, changes, originalCV }` | Generate DOCX with highlighted changes |
+### Applications & portals
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/api/applications/auto-fill` | Open a browser and pre-fill the form |
+| POST | `/api/applications/confirm-submit/:id` | Submit after user confirmation |
+| DELETE | `/api/applications/cancel/:id` | Cancel a pending application |
+| GET | `/api/portals/health` | Per-portal success rate, latency, last error |
 
----
-
-## Auto-Apply: Supported Portals
-
-| Portal | Support Level |
-|---|---|
-| **Greenhouse** | ✅ Full (name, email, phone, cover letter) |
-| **Lever** | ✅ Full (name, email, phone, cover letter) |
-| **Workday** | ⚠️ Opens browser, manual (complex React app) |
-| **Generic HTML forms** | ✅ Best-effort by label/name/placeholder matching |
-
-> The browser always stays open for you to review before confirming submission.
-
-> **Not supported by design:** LinkedIn Easy Apply, Indeed quick-apply. See [Design decision: Excluded portals](#design-decision-excluded-portals).
+</details>
 
 ---
 
-## Design decision: Excluded portals
+## Roadmap
 
-LinkedIn and Indeed are intentionally **not** integrated into this project — neither
-for job search nor for auto-apply — even though both would be technically possible.
-
-**Why:**
-
-- **LinkedIn's User Agreement (§8.2)** prohibits "scraping or otherwise copying
-  profiles and other data from the Services," and prohibits automated software
-  accessing the platform without explicit permission. The same applies to logged-in
-  automated session use, which would be required for Easy Apply.
-- **Indeed's Terms of Service (§3)** similarly forbid automated access, including
-  using "any robot, spider, scraper, deep link or other similar automated data
-  gathering or extraction tools."
-
-Building integrations against these platforms would put end users in violation of
-their own user agreements with these services, and would expose the project to
-"inducement of breach of contract" claims even with opt-in flags or disclaimers.
-
-**What I did instead:**
-
-- For job search: integrations only with portals exposing official APIs or
-  explicitly permitting public access — Adzuna, Remotive, Arbeitnow, France Travail
-  (OAuth), Welcome to the Jungle, and the public Swiss portal endpoints.
-- **Direct ATS integration via the Greenhouse Job Board API** — covers 36 top
-  tech companies including Anthropic, Scale AI, DeepMind, Databricks, Stripe,
-  Airbnb, Coinbase, Figma, Vercel, Datadog, Cloudflare, MongoDB, GitLab, and
-  more (full list in `backend/data/greenhouseCompanies.js`; all tokens
-  verified live). For AI/DS roles specifically, this typically provides
-  *higher-quality* leads than LinkedIn aggregation would, since these companies
-  post to their ATS first.
-- For auto-apply: integrations only with ATS systems that publish their form
-  schemas and are commonly used by companies for candidate-initiated apply flows
-  (Greenhouse, Lever, Workday) plus a generic HTML form filler.
-
-**Tradeoff:** ~20% fewer job listings (since LinkedIn aggregates many postings
-that also appear elsewhere) in exchange for legitimacy and the ability to
-distribute this code openly without legal ambiguity. For my use cases, that
-tradeoff is worth it.
-
----
-
-## CV Changes Highlighting
-
-When an adapted CV is downloaded as DOCX:
-- 🟡 **Yellow highlight** = sections rewritten to better match the job
-- 🟠 **Orange text** = fields reordered or emphasis changed
-
-Changes are shown in a diff view in the UI before downloading.
-
----
-
-## Production Considerations
-
-- Replace in-memory `pendingApplications` Map with Redis
-- Add authentication (JWT or OAuth)
-- Store CV data in a proper database (PostgreSQL)
-- Run Playwright in headless mode (`BROWSER_HEADLESS=true`)
-- Add rate limiting per user
-- Consider GDPR/data-privacy for CV storage
+- Two-stage ranking (embeddings retrieval → LLM re-ranking) to cut LLM cost
+- Seniority / hard-requirement filter on top of the fit score
+- Larger labeled evaluation set (n≈200)
+- Production hardening: authentication, PostgreSQL storage, Redis for pending applications, automatic clean-up of uploaded CVs (GDPR)
+- Automated test suite
 
 ---
 
@@ -231,24 +203,6 @@ Changes are shown in a diff view in the UI before downloading.
 
 **© 2026 MariusSH. All rights reserved.**
 
-This source code is published publicly for transparency and personal review only.
-No license is granted to copy, modify, distribute, sublicense, or use any portion of
-this code or its generated outputs, in source or compiled form, in whole or in part,
-for any purpose without prior **written permission from the author**.
+This source code is published for transparency and personal review only. No license is granted to copy, modify, distribute, sublicense, or use any portion of this code or its generated outputs, in whole or in part, for any purpose without prior **written permission from the author**.
 
-Forking on GitHub is permitted as required by GitHub's Terms of Service, but does
-not grant any other rights. Pull requests are not accepted at this time.
-
-For licensing inquiries, please open a GitHub issue on this repository.
-
----
-
-## Evaluation Notebook
-
-[`notebooks/evaluation.ipynb`](./notebooks/evaluation.ipynb) — quantitative comparison of three job-CV fit ranking methods (LLM, sentence-transformer embeddings, TF–IDF) on a hand-labeled dataset of 15 jobs. Reports Precision@5, NDCG@10, MRR, and ROC–AUC, with an honest discussion of failure modes (partial fits, underleveling) and a v2 roadmap (two-stage retrieval, level filter, recruiter cross-labeling). See [`notebooks/README.md`](./notebooks/README.md) for how to run it.
-
-## Standalone Demo
-
-`demo/JobAI_demo.html` — open directly in any browser (no server needed).
-
-Includes the full 5-step UX: CV upload → portal selection → job search & match → CV tailoring with track-changes → cover letter review & edit → apply with separate PDF/Word downloads per document.
+Forking on GitHub is permitted as required by GitHub's Terms of Service, but does not grant any other rights. Pull requests are not accepted at this time. For licensing inquiries, please open a GitHub issue.

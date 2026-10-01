@@ -5,7 +5,7 @@ node_modules/
 .env.production
 uploads/
 outputs/
-# Encrypted portal cookies + their encryption key
+# Legacy local portal sessions (feature removed) — never commit
 .sessions/
 build/
 dist/

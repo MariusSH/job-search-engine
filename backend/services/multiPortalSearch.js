@@ -256,8 +256,8 @@ async function searchFranceTravail(query, location) {
 // ── Welcome to the Jungle ─────────────────────────────────────────────────────
 // Removed 2026-06-12 — their public search API (api.welcometothejungle.com/api/v1/jobs
 // and tested variants) now returns 404. WTTJ no longer exposes an unauthenticated
-// search endpoint. Authenticated scraping via portalSessionService still works for
-// fetching individual job pages once a user is logged in.
+// search endpoint. Authenticated scraping was deliberately not added (ToS) — WTTJ
+// offers are only reachable through the manual search links in fallbackLinks.js.
 
 // ── Greenhouse (ATS public boards) ────────────────────────────────────────────
 // Official Greenhouse Job Board API. No auth, no key. Each company that hosts on

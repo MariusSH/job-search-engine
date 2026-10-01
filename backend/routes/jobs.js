@@ -46,10 +46,9 @@ router.get("/portals", (req, res) => {
       // Global
       // LinkedIn Jobs and Indeed are intentionally excluded — both prohibit automated
       // search/access in their Terms of Service. See README "Excluded portals".
-      { id: "greenhouse",    name: "Greenhouse (direct)",   flag: "🌍", countries: ["global","usa","europe","uk"], note: "Anthropic, Stripe, Databricks, DeepMind, Scale AI, Coinbase + 30 more via official ATS API" },
+      { id: "greenhouse",    name: "Greenhouse (direct)",   flag: "🌍", countries: ["global","usa","europe","uk"], note: "Anthropic, Stripe, Databricks, DeepMind, Scale AI, Coinbase + 37 more via official ATS API" },
       { id: "adzuna",        name: "Adzuna",                flag: "🌍", countries: ["global","uk","usa","germany","france","netherlands","italy","canada","europe"], note: "Aggregator, global coverage", requiresKey: true },
       { id: "remotive",      name: "Remotive",              flag: "🌍", countries: ["global"], note: "Remote-only jobs worldwide" },
-      { id: "glassdoor",     name: "Glassdoor",             flag: "🌍", countries: ["global","usa","uk","germany","france","canada"], note: "Jobs + company reviews" },
       // Europe
       { id: "arbeitnow",    name: "Arbeitnow",             flag: "🇪🇺", countries: ["europe","germany"], note: "European & German market" },
       { id: "eurojobs",     name: "EuroJobs",              flag: "🇪🇺", countries: ["europe"], note: "Pan-European job board" },
